@@ -1,0 +1,365 @@
+name: GCP - Verify Application Resources
+
+# Reusable verification of a deployed stack. The verification logic itself is
+# NOT defined here — it lives in the provisioned infrastructure repository at
+# the canonical path scripts/verify.sh (seeded from the infra template). This
+# workflow is template-agnostic: it checks out the infra repo and runs that
+# script, then surfaces the results. Each infra template therefore owns and
+# governs its own assertions. Three entry points:
+#
+#   1. workflow_call      – invoked from a GCP provisioning workflow as a
+#                           matrix job after `apply`.
+#   2. workflow_dispatch  – ad-hoc manual run from the GitHub UI.
+#   3. repository_dispatch – external trigger via the GitHub API
+#                            (event type: gcp-verify-infrastructure).
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Application name
+        type: string
+        required: true
+      environment:
+        description: Target environment (dev, staging, prod)
+        type: string
+        required: true
+      gcp_project_id:
+        description: GCP project ID the stack was applied to
+        type: string
+        required: true
+      gcp_region:
+        description: GCP region the stack was applied to
+        type: string
+        required: true
+      gcp_workload_identity_provider:
+        description: Full resource name of the Workload Identity Federation provider used for OIDC
+        type: string
+        required: true
+      gcp_service_account:
+        description: Email of the service account impersonated via Workload Identity Federation
+        type: string
+        required: true
+      main_domain:
+        description: "Root domain with a public Cloud DNS zone in the project. When set, verify.sh adds load balancer, certificate and DNS checks."
+        type: string
+        required: false
+        default: ""
+      infra_repo:
+        description: "Provisioned infrastructure repo holding scripts/verify.sh (owner/name). Defaults to <owner>/<app_name>-infra when empty."
+        type: string
+        required: false
+        default: ""
+      verify_script:
+        description: Canonical path to the verification script inside the infra repo
+        type: string
+        required: false
+        default: scripts/verify.sh
+      plan_artifact:
+        description: "Name of this run's plan artifact holding `tfplan`. When set, the verification-results attestation is bound to the plan's digest; when empty it is bound to the summary file."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      gh_pat:
+        description: PAT used to checkout the (possibly private) infrastructure repo. Falls back to the GH_PAT repo secret for standalone runs.
+        required: false
+
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: Application name
+        type: string
+        required: true
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, staging, prod]
+        required: true
+        default: dev
+      gcp_project_id:
+        description: "GCP project ID the stack was applied to (e.g. my-project-123) (optional — falls back to the PROVISION_GCP_PROJECT_ID repository variable)"
+        type: string
+        required: false
+      gcp_region:
+        description: "GCP region the stack was applied to (e.g. europe-west1) (optional — falls back to the PROVISION_GCP_REGION repository variable)"
+        type: string
+        required: false
+      gcp_workload_identity_provider:
+        description: "Workload Identity Federation provider (e.g. projects/123456789/locations/global/workloadIdentityPools/github/providers/github) (optional — falls back to the PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER repository variable)"
+        type: string
+        required: false
+      gcp_service_account:
+        description: "Service account impersonated via Workload Identity Federation (e.g. platform@my-project-123.iam.gserviceaccount.com) (optional — falls back to the PROVISION_GCP_SERVICE_ACCOUNT repository variable)"
+        type: string
+        required: false
+      main_domain:
+        description: "Root domain with a public Cloud DNS zone (leave empty to skip load balancer, certificate and DNS checks)"
+        type: string
+        required: false
+        default: ""
+      infra_repo:
+        description: "Provisioned infrastructure repo holding scripts/verify.sh (owner/name). Leave empty to derive <owner>/<app_name>-infra."
+        type: string
+        required: false
+        default: ""
+
+  repository_dispatch:
+    types:
+      - gcp-verify-infrastructure
+
+permissions:
+  id-token:          write
+  contents:          read
+  # Sigstore attestation of the verification results.
+  attestations:      write
+  artifact-metadata: write
+
+jobs:
+  verify:
+    name: "Verify · ${{ inputs.environment || github.event.client_payload.environment }}"
+    runs-on: ubuntu-latest
+    # Bind to the GitHub Environment so the env-scoped OIDC subject
+    # (`repo:<org>/<repo>:environment:<env>`) matches the Workload Identity
+    # Federation provider's attribute condition.
+    environment: ${{ inputs.environment || github.event.client_payload.environment }}
+
+    steps:
+      - name: Resolve inputs
+        id: params
+        env:
+          # Typed inputs (workflow_call & workflow_dispatch share the same
+          # `inputs.*` context).
+          IN_APP:             ${{ inputs.app_name }}
+          IN_ENV:              ${{ inputs.environment }}
+          IN_PROJECT_ID:       ${{ inputs.gcp_project_id }}
+          IN_REGION:           ${{ inputs.gcp_region }}
+          IN_WIF_PROVIDER:     ${{ inputs.gcp_workload_identity_provider }}
+          IN_SERVICE_ACCOUNT:  ${{ inputs.gcp_service_account }}
+          IN_MAIN_DOMAIN:      ${{ inputs.main_domain }}
+          IN_INFRA_REPO:       ${{ inputs.infra_repo }}
+          IN_VERIFY_SCRIPT:    ${{ inputs.verify_script }}
+          IN_PLAN_ARTIFACT:    ${{ inputs.plan_artifact }}
+          # repository_dispatch payload (untyped).
+          RD_APP:              ${{ github.event.client_payload.app_name }}
+          RD_ENV:              ${{ github.event.client_payload.environment }}
+          RD_PROJECT_ID:       ${{ github.event.client_payload.gcp_project_id }}
+          RD_REGION:           ${{ github.event.client_payload.gcp_region }}
+          RD_WIF_PROVIDER:     ${{ github.event.client_payload.gcp_workload_identity_provider }}
+          RD_SERVICE_ACCOUNT:  ${{ github.event.client_payload.gcp_service_account }}
+          RD_MAIN_DOMAIN:      ${{ github.event.client_payload.main_domain }}
+          RD_INFRA_REPO:       ${{ github.event.client_payload.infra_repo }}
+          RD_VERIFY_SCRIPT:    ${{ github.event.client_payload.verify_script }}
+          VAR_PROJECT_ID:      ${{ vars.PROVISION_GCP_PROJECT_ID }}
+          VAR_REGION:          ${{ vars.PROVISION_GCP_REGION }}
+          VAR_WIF_PROVIDER:    ${{ vars.PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          VAR_SERVICE_ACCOUNT: ${{ vars.PROVISION_GCP_SERVICE_ACCOUNT }}
+          OWNER:               ${{ github.repository_owner }}
+        run: |
+          APP_NAME="${IN_APP:-$RD_APP}"
+          ENVIRONMENT="${IN_ENV:-$RD_ENV}"
+          # Target-cloud parameters: an explicit input always wins; the
+          # PROVISION_* repository variable is the organization fallback. It
+          # only engages on the external interface (workflow_dispatch /
+          # repository_dispatch): workflow_call inputs stay required, so
+          # workflow-to-workflow calls always pass explicit values.
+          GCP_PROJECT_ID="${IN_PROJECT_ID:-${RD_PROJECT_ID:-$VAR_PROJECT_ID}}"
+          GCP_REGION="${IN_REGION:-${RD_REGION:-$VAR_REGION}}"
+          GCP_WIF_PROVIDER="${IN_WIF_PROVIDER:-${RD_WIF_PROVIDER:-$VAR_WIF_PROVIDER}}"
+          GCP_SERVICE_ACCOUNT="${IN_SERVICE_ACCOUNT:-${RD_SERVICE_ACCOUNT:-$VAR_SERVICE_ACCOUNT}}"
+          MAIN_DOMAIN="${IN_MAIN_DOMAIN:-${RD_MAIN_DOMAIN:-}}"
+          INFRA_REPO="${IN_INFRA_REPO:-$RD_INFRA_REPO}"
+          # Canonical path of the verification script inside the infra repo.
+          VERIFY_SCRIPT="${IN_VERIFY_SCRIPT:-${RD_VERIFY_SCRIPT:-scripts/verify.sh}}"
+
+          MISSING=()
+          [[ -z "$APP_NAME"    ]] && MISSING+=(app_name)
+          [[ -z "$ENVIRONMENT" ]] && MISSING+=(environment)
+
+          MISSING_CLOUD=()
+          [[ -z "$GCP_PROJECT_ID"      ]] && MISSING_CLOUD+=("gcp_project_id|PROVISION_GCP_PROJECT_ID")
+          [[ -z "$GCP_REGION"          ]] && MISSING_CLOUD+=("gcp_region|PROVISION_GCP_REGION")
+          [[ -z "$GCP_WIF_PROVIDER"    ]] && MISSING_CLOUD+=("gcp_workload_identity_provider|PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER")
+          [[ -z "$GCP_SERVICE_ACCOUNT" ]] && MISSING_CLOUD+=("gcp_service_account|PROVISION_GCP_SERVICE_ACCOUNT")
+          if [[ ${#MISSING[@]} -gt 0 || ${#MISSING_CLOUD[@]} -gt 0 ]]; then
+            [[ ${#MISSING[@]} -gt 0 ]] && echo "::error::Missing required parameters: ${MISSING[*]}"
+            for M in "${MISSING_CLOUD[@]}"; do
+              IFS='|' read -r IN VAR <<<"$M"
+              echo "::error::Target-cloud parameter '${IN}' is missing — pass it as an input on this run, or set the repository variable ${VAR} once as the organization default."
+            done
+            {
+              if [[ ${#MISSING[@]} -gt 0 ]]; then
+                echo "## Missing required parameters"
+                echo ""
+                for M in "${MISSING[@]}"; do echo "- \`${M}\`"; done
+                echo ""
+              fi
+              if [[ ${#MISSING_CLOUD[@]} -gt 0 ]]; then
+                echo "## Missing target-cloud parameters"
+                echo ""
+                echo "The target cloud is usually locked in for the organization: set each"
+                echo "repository variable once, or pass the input to override it per run."
+                echo "An input always overrides the variable."
+                echo ""
+                echo "| Parameter | Pass per run as | …or set once as repository variable |"
+                echo "|-----------|-----------------|--------------------------------------|"
+                for M in "${MISSING_CLOUD[@]}"; do
+                  IFS='|' read -r IN VAR <<<"$M"
+                  echo "| \`${IN}\` | workflow input / \`client_payload.${IN}\` | \`gh variable set ${VAR}\` |"
+                done
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # Derive the infra repo from the app name for standalone runs that
+          # don't pass it explicitly. Matches the orchestrator's convention
+          # (`<owner>/<app_name>-infra`).
+          if [[ -z "$INFRA_REPO" ]]; then
+            INFRA_REPO="${OWNER}/${APP_NAME}-infra"
+          fi
+
+          # Project ID, region, WIF provider and service account are
+          # identifiers, not secrets in an OIDC flow; they are NOT masked
+          # because GitHub blanks masked values when they pass through step
+          # outputs.
+          echo "app_name=$APP_NAME"                               >> "$GITHUB_OUTPUT"
+          echo "environment=$ENVIRONMENT"                         >> "$GITHUB_OUTPUT"
+          echo "gcp_project_id=$GCP_PROJECT_ID"                   >> "$GITHUB_OUTPUT"
+          echo "gcp_region=$GCP_REGION"                           >> "$GITHUB_OUTPUT"
+          echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "gcp_service_account=$GCP_SERVICE_ACCOUNT".        >> "$GITHUB_OUTPUT"
+          echo "main_domain=$MAIN_DOMAIN"                         >> "$GITHUB_OUTPUT"
+          echo "infra_repo=$INFRA_REPO"                           >> "$GITHUB_OUTPUT"
+          echo "verify_script=$VERIFY_SCRIPT"                     >> "$GITHUB_OUTPUT"
+          echo "plan_artifact=${IN_PLAN_ARTIFACT:-}"              >> "$GITHUB_OUTPUT"
+
+
+      # Check out the provisioned infrastructure repo so we can run ITS
+      # verification logic. The script lives beside the Terraform that defines
+      # the expectations, keeping this workflow template-agnostic.
+      - name: Checkout infrastructure repo
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ steps.params.outputs.infra_repo }}
+          path:       infra-repo
+          # Standalone runs have no caller-passed secret; fall back to the
+          # repo-level GH_PAT. Public infra repos check out fine without a
+          # token, but passing one keeps private repos working too.
+          token:      ${{ secrets.gh_pat || secrets.GH_PAT || github.token }}
+
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id:                 ${{ steps.params.outputs.gcp_project_id }}
+          workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}
+          service_account:            ${{ steps.params.outputs.gcp_service_account }}
+
+      - name: Verify infrastructure
+        working-directory: infra-repo
+        env:
+          APP_NAME:      ${{ steps.params.outputs.app_name }}
+          ENVIRONMENT:   ${{ steps.params.outputs.environment }}
+          # verify.sh requires GCP_PROJECT and GCP_REGION explicitly and never reads
+          # the ambient gcloud configuration: a lookup in the wrong project or region
+          # would report "no such resource" for a stack that is deployed and healthy.
+          GCP_PROJECT:   ${{ steps.params.outputs.gcp_project_id }}
+          GCP_REGION:    ${{ steps.params.outputs.gcp_region }}
+          # Optional. When set, verify.sh adds load balancer, certificate and DNS
+          # assertions.
+          MAIN_DOMAIN:   ${{ steps.params.outputs.main_domain }}
+          VERIFY_SCRIPT: ${{ steps.params.outputs.verify_script }}
+        run: |
+          if [[ ! -f "$VERIFY_SCRIPT" ]]; then
+            echo "::error::Verification script '$VERIFY_SCRIPT' not found in ${{ steps.params.outputs.infra_repo }}. Each infra template must provide its own verification logic at this canonical path."
+            exit 1
+          fi
+          bash "$VERIFY_SCRIPT"
+
+      # Always upload, even when verify failed — the script writes the
+      # summary file before exiting non-zero, and the calling workflow's
+      # final summary still wants to render the counts.
+      - name: Upload verify summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name:              verify-gcp-${{ steps.params.outputs.environment }}
+          path:              /tmp/verify-summary.txt
+          retention-days:    7
+          if-no-files-found: warn
+
+      # ── Verification-results attestation ────────────────────────────────────
+      # A signed statement of the counts, bound to the plan that produced the
+      # infrastructure when the caller passes its plan artifact, otherwise to
+      # the summary file itself (standalone runs). Emitted on failure too — a
+      # failed verification is evidence as well.
+      - name: Download plan artifact
+        if: always() && steps.params.outputs.plan_artifact != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.params.outputs.plan_artifact }}
+          path: plan
+
+      - name: Resolve attestation subject
+        id: subject
+        if: always()
+        env:
+          ENVIRONMENT:   ${{ steps.params.outputs.environment }}
+          VERIFY_SCRIPT: ${{ steps.params.outputs.verify_script }}
+          PLAN_ARTIFACT: ${{ steps.params.outputs.plan_artifact }}
+        run: |
+          set -euo pipefail
+          SUMMARY=/tmp/verify-summary.txt
+          if [[ ! -f "$SUMMARY" ]]; then
+            echo "No verify summary was written; nothing to attest."
+            echo "has_summary=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "$PLAN_ARTIFACT" && -f plan/tfplan ]]; then
+            DIGEST=$(sha256sum plan/tfplan | cut -d' ' -f1)
+            NAME="tfplan-gcp-${ENVIRONMENT}"
+            BOUND_TO="plan"
+          else
+            DIGEST=$(sha256sum "$SUMMARY" | cut -d' ' -f1)
+            NAME="verify-summary-gcp-${ENVIRONMENT}"
+            BOUND_TO="summary"
+          fi
+          PASSED=$(grep -oE '^passed=[0-9]+' "$SUMMARY" | cut -d= -f2 || echo 0)
+          FAILED=$(grep -oE '^failed=[0-9]+' "$SUMMARY" | cut -d= -f2 || echo 0)
+          SCRIPT_SHA=$(sha256sum "infra-repo/${VERIFY_SCRIPT}" | cut -d' ' -f1)
+          # Counts and digests only: the statement is published to a public
+          # transparency log.
+          PREDICATE=$(jq -nc \
+            --arg env "$ENVIRONMENT" --argjson passed "${PASSED:-0}" --argjson failed "${FAILED:-0}" \
+            --arg script "$SCRIPT_SHA" --arg bound "$BOUND_TO" \
+            '{environment: $env, passed: $passed, failed: $failed, verify_script_sha256: $script, subject_bound_to: $bound}')
+          {
+            echo "has_summary=true"
+            echo "digest=$DIGEST"
+            echo "name=$NAME"
+            echo "bound_to=$BOUND_TO"
+            echo "predicate=$PREDICATE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Attest verification results
+        if: always() && steps.subject.outputs.has_summary == 'true'
+        uses: actions/attest@v4
+        with:
+          subject-digest: sha256:${{ steps.subject.outputs.digest }}
+          subject-name:   ${{ steps.subject.outputs.name }}
+          predicate-type: ${{ github.server_url }}/${{ github.repository }}/attestations/verification-results/v1
+          predicate:      ${{ steps.subject.outputs.predicate }}
+
+      - name: Note how to re-verify
+        if: always() && steps.subject.outputs.has_summary == 'true'
+        env:
+          REPO:     ${{ github.repository }}
+          BOUND_TO: ${{ steps.subject.outputs.bound_to }}
+          SERVER:   ${{ github.server_url }}
+        run: |
+          if [[ "$BOUND_TO" == "plan" ]]; then
+            SUBJECT="the run's \`tfplan\` artifact"
+          else
+            SUBJECT="the run's \`verify-summary.txt\` artifact"
+          fi
+          echo "- Verification-results attestation bound to ${SUBJECT} — re-check with \`gh attestation verify <file> --repo ${REPO} --predicate-type ${SERVER}/${REPO}/attestations/verification-results/v1\`" >> "$GITHUB_STEP_SUMMARY"
