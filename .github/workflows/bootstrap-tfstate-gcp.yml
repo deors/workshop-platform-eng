@@ -161,7 +161,7 @@ jobs:
           APP_NAME: ${{ steps.params.outputs.app_name }}
           PROJECT:  ${{ steps.params.outputs.gcp_project_id }}
           BUCKET:   ${{ steps.bootstrap.outputs.TFSTATE_BUCKET }}
-          REGION:   ${{ steps.params.outputs.gcp_region }}
+          REGION:   ${{ steps.bootstrap.outputs.TFSTATE_REGION }}
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Terraform State Storage
