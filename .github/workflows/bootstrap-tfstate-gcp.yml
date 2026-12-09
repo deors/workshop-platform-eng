@@ -1,0 +1,187 @@
+name: GCP - Bootstrap Terraform State
+
+# Reusable bootstrap of the per-application Terraform state Cloud Storage
+# bucket (idempotent — safe to run every time). Three entry points:
+#
+#   1. workflow_call      – invoked from a GCP provisioning workflow.
+#   2. workflow_dispatch  – ad-hoc manual run from the GitHub UI.
+#   3. repository_dispatch – external trigger via the GitHub API
+#                            (event type: gcp-bootstrap-tfstate).
+#
+# The state backend is a PLATFORM concern: every application template must get
+# its state provisioned the same way, so the script lives here rather than in
+# any template repository.
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Application name
+        type: string
+        required: true
+      gcp_project_id:
+        description: GCP project ID that hosts the tfstate bucket
+        type: string
+        required: true
+      gcp_region:
+        description: GCP region for the tfstate bucket
+        type: string
+        required: true
+      gcp_workload_identity_provider:
+        description: Full resource name of the Workload Identity Federation provider used for OIDC
+        type: string
+        required: true
+      gcp_service_account:
+        description: Email of the service account impersonated via Workload Identity Federation
+        type: string
+        required: true
+
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: Application name (must match the value used when provisioning)
+        type: string
+        required: true
+      gcp_project_id:
+        description: GCP project ID that hosts the tfstate bucket (e.g. my-project-123)
+        type: string
+        required: true
+      gcp_region:
+        description: GCP region for the tfstate bucket (e.g. europe-west1)
+        type: string
+        required: true
+      gcp_workload_identity_provider:
+        description: "Workload Identity Federation provider (e.g. projects/123456789/locations/global/workloadIdentityPools/github/providers/github)"
+        type: string
+        required: true
+      gcp_service_account:
+        description: Service account impersonated via Workload Identity Federation (e.g. platform@my-project-123.iam.gserviceaccount.com)
+        type: string
+        required: true
+
+  repository_dispatch:
+    types:
+      - gcp-bootstrap-tfstate
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Bootstrap tfstate bucket
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Resolve inputs
+        id: params
+        env:
+          # Typed inputs (workflow_call & workflow_dispatch share the same
+          # `inputs.*` context).
+          IN_APP:             ${{ inputs.app_name }}
+          IN_PROJECT_ID:      ${{ inputs.gcp_project_id }}
+          IN_REGION:          ${{ inputs.gcp_region }}
+          IN_WIF_PROVIDER:    ${{ inputs.gcp_workload_identity_provider }}
+          IN_SERVICE_ACCOUNT: ${{ inputs.gcp_service_account }}
+          # repository_dispatch payload (untyped).
+          RD_APP:             ${{ github.event.client_payload.app_name }}
+          RD_PROJECT_ID:      ${{ github.event.client_payload.gcp_project_id }}
+          RD_REGION:          ${{ github.event.client_payload.gcp_region }}
+          RD_WIF_PROVIDER:    ${{ github.event.client_payload.gcp_workload_identity_provider }}
+          RD_SERVICE_ACCOUNT: ${{ github.event.client_payload.gcp_service_account }}
+        run: |
+          APP_NAME="${IN_APP:-$RD_APP}"
+          GCP_PROJECT_ID="${IN_PROJECT_ID:-$RD_PROJECT_ID}"
+          GCP_REGION="${IN_REGION:-$RD_REGION}"
+          GCP_WIF_PROVIDER="${IN_WIF_PROVIDER:-$RD_WIF_PROVIDER}"
+          GCP_SERVICE_ACCOUNT="${IN_SERVICE_ACCOUNT:-$RD_SERVICE_ACCOUNT}"
+
+          MISSING=()
+          [[ -z "$APP_NAME"            ]] && MISSING+=(app_name)
+          [[ -z "$GCP_PROJECT_ID"      ]] && MISSING+=(gcp_project_id)
+          [[ -z "$GCP_REGION"          ]] && MISSING+=(gcp_region)
+          [[ -z "$GCP_WIF_PROVIDER"    ]] && MISSING+=(gcp_workload_identity_provider)
+          [[ -z "$GCP_SERVICE_ACCOUNT" ]] && MISSING+=(gcp_service_account)
+          if [[ ${#MISSING[@]} -gt 0 ]]; then
+            echo "::error::Missing required parameters: ${MISSING[*]}"
+            exit 1
+          fi
+
+          if ! [[ "$APP_NAME" =~ ^[a-z0-9][a-z0-9-]{1,20}[a-z0-9]$ ]]; then
+            echo "::error::app_name must be 3–22 chars, lowercase alphanumeric and hyphens, no leading/trailing hyphen"
+            exit 1
+          fi
+
+          # Project ID, WIF provider and service account are identifiers, not
+          # secrets in an OIDC flow; they are NOT masked because GitHub blanks
+          # masked values when they pass through step outputs.
+          {
+            echo "app_name=$APP_NAME"
+            echo "gcp_project_id=$GCP_PROJECT_ID"
+            echo "gcp_region=$GCP_REGION"
+            echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER"
+            echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id:                 ${{ steps.params.outputs.gcp_project_id }}
+          workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}
+          service_account:            ${{ steps.params.outputs.gcp_service_account }}
+
+      - name: Run bootstrap script
+        id: bootstrap
+        env:
+          APP_NAME:   ${{ steps.params.outputs.app_name }}
+          PROJECT_ID: ${{ steps.params.outputs.gcp_project_id }}
+          REGION:     ${{ steps.params.outputs.gcp_region }}
+        run: |
+          # Capture stdout (the KEY=VALUE output lines) into a variable. The
+          # script writes its progress log to stderr, so stdout carries only the
+          # machine-readable values.
+          OUTPUT=$(bash scripts/bootstrap-tfstate-gcp.sh \
+            --app-name       "$APP_NAME" \
+            --gcp-project-id "$PROJECT_ID" \
+            --gcp-region     "$REGION")
+          echo "$OUTPUT"
+
+          # Parse outputs and forward to GITHUB_OUTPUT, skipping the blank lines
+          # the script prints around them.
+          while IFS='=' read -r key value; do
+            [[ -z "$key" ]] && continue
+            echo "${key}=${value}" >> "$GITHUB_OUTPUT"
+          done <<< "$OUTPUT"
+
+      - name: Write summary
+        env:
+          APP_NAME: ${{ steps.params.outputs.app_name }}
+          PROJECT:  ${{ steps.params.outputs.gcp_project_id }}
+          BUCKET:   ${{ steps.bootstrap.outputs.TFSTATE_BUCKET }}
+          REGION:   ${{ steps.params.outputs.gcp_region }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Terraform State Storage
+
+          | Resource        | Name           |
+          |-----------------|----------------|
+          | Storage bucket  | \`$BUCKET\`    |
+          | Project         | \`$PROJECT\`   |
+          | Region          | \`$REGION\`    |
+
+          ### Backend config for \`$APP_NAME\`
+
+          Use these values in \`tofu init\` or copy to \`backend.tf\`:
+
+          \`\`\`hcl
+          terraform {
+            backend "gcs" {
+              bucket = "$BUCKET"
+              prefix = "<environment>"
+            }
+          }
+          \`\`\`
+          EOF
