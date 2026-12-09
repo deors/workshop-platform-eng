@@ -254,6 +254,10 @@ jobs:
           project_id:                 ${{ steps.params.outputs.gcp_project_id }}
           workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}
           service_account:            ${{ steps.params.outputs.gcp_service_account }}
+          # Mint a token now so a federation or impersonation failure fails
+          # this step with Google's error, instead of surfacing later as
+          # "resource not readable" checks inside verify.sh.
+          token_format:               access_token
 
       - name: Verify infrastructure
         working-directory: infra-repo
