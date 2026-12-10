@@ -9,10 +9,9 @@ name: AWS - Delete Resource Group
 # resource inside it, and the Azure delete family relies on exactly that.
 #
 # An AWS resource group is only a SAVED TAG QUERY. `aws resource-groups
-# delete-group` removes the query object and NOTHING ELSE — every VPC, ECS
-# service, load balancer and NAT gateway it matched keeps running and keeps
-# billing. This workflow therefore does NOT destroy infrastructure and must
-# never be used as if it did.
+# delete-group` removes the query object and NOTHING ELSE — every resource
+# it matched keeps running and keeps billing. This workflow therefore does
+# NOT destroy infrastructure and must never be used as if it did.
 #
 # The actual teardown lives in delete-app-resources-single-aws.yml, which runs
 # `tofu destroy` against the recorded state. This workflow is called

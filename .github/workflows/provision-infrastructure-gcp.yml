@@ -39,7 +39,7 @@ on:
         type: string
         required: false
       main_domain:
-        description: "Root domain with a public Cloud DNS zone in the project (e.g. example.com). When set, the template also serves the app at <app>.<env>.<main_domain> through a load balancer; leave empty for the run.app URL only"
+        description: "Root domain with a public Cloud DNS zone in the project (e.g. example.com); passed to the template, which may serve the application under it — leave empty if not needed"
         type: string
         required: false
         default: ""
@@ -655,9 +655,8 @@ jobs:
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
-  #    Per-env scoping lets us keep prod-strict baselines (internal-only Cloud
-  #    Run ingress, long log retention) while allowing dev/staging to run
-  #    lighter, faster-to-tear-down footprints.
+  #    Per-env scoping keeps the template's strict baseline for prod while
+  #    allowing dev/staging to run lighter, faster-to-tear-down footprints.
   # ────────────────────────────────────────────────────────────────────────────
   checkov:
     name: "Checkov · ${{ matrix.environment }}"
@@ -1431,8 +1430,8 @@ jobs:
             echo "${CLOSING}"
           } > /tmp/app-comment.md
 
-          # Per-environment access blocks written by the apply jobs (URL, test
-          # user or test client, credential commands — never values).
+          # Per-environment access blocks written by the apply jobs (never
+          # secret values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo
@@ -1486,8 +1485,8 @@ jobs:
             if [[ -n "$INFRA_ISSUE_URL" ]]; then echo "| Infra repo issue | $INFRA_ISSUE_URL |"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Per-environment access blocks written by the apply jobs (URL, test
-          # user or test client, credential commands — never values).
+          # Per-environment access blocks written by the apply jobs (never
+          # secret values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo
