@@ -278,7 +278,7 @@ scripts/trigger-provision-azure.sh \
       --azure-tenant-id        $AZURE_TENANT_ID \
       --azure-subscription-id  $AZURE_SUBSCRIPTION_ID \
       --azure-client-id        $AZURE_CLIENT_ID \
-      --azure-location         westeurope \
+      --azure-region           westeurope \
       --infra-template-repo    your-org/template-terraform-azure-webapp \
       --app-template-repo      your-org/template-helloworld-express \
       --container-image        your-org/template-helloworld-express:sha-af53b68
@@ -303,7 +303,7 @@ scripts auto-detect the platform repo from the current git remote. `--help`
 for the full reference.
 
 The target-cloud parameters (`--azure-tenant-id` / `--azure-subscription-id`
-/ `--azure-client-id` / `--azure-location`, and `--aws-region` /
+/ `--azure-client-id` / `--azure-region`, and `--aws-region` /
 `--aws-role-arn`) are optional when the platform repository carries the
 `PROVISION_*` organization defaults — set once, per the *Lock in the target
 cloud* section of each setup guide. A flag always overrides the variable;
@@ -336,7 +336,7 @@ curl -X POST \
                   "azure_tenant_id":        "$AZURE_TENANT_ID",
                   "azure_subscription_id":  "$AZURE_SUBSCRIPTION_ID",
                   "azure_client_id":        "$AZURE_CLIENT_ID",
-                  "azure_location":         "westeurope",
+                  "azure_region":           "westeurope",
                   "infra_template_repo":    "your-org/template-terraform-azure-webapp",
                   "infra_template_ref":     "main",
                   "app_template_repo":      "your-org/template-helloworld-express",

@@ -36,8 +36,8 @@ Optional:
                                             (falls back to PROVISION_AZURE_SUBSCRIPTION_ID)
   --azure-client-id        <guid>        AZURE_CLIENT_ID
                                             (falls back to PROVISION_AZURE_CLIENT_ID)
-  --azure-location         <region>      AZURE_LOCATION
-                                            (falls back to PROVISION_AZURE_LOCATION)
+  --azure-region           <region>      AZURE_REGION
+                                            (falls back to PROVISION_AZURE_REGION)
   --app-template-repo      <owner/name>  APP_TEMPLATE_REPO
                                             (default: empty — provisions
                                              infrastructure only, no app repo)
@@ -64,7 +64,7 @@ Example:
     --azure-tenant-id        11111111-1111-1111-1111-111111111111 \
     --azure-subscription-id  22222222-2222-2222-2222-222222222222 \
     --azure-client-id        00000000-0000-0000-0000-000000000000 \
-    --azure-location         westeurope \
+    --azure-region           westeurope \
     --infra-template-repo    deors/template-terraform-azure-webapp \
     --app-template-repo      deors/template-helloworld-express \
     --container-image        deors/template-helloworld-express:sha-af53b68
@@ -78,7 +78,7 @@ ENVIRONMENT="${ENVIRONMENT:-}"
 AZURE_TENANT_ID="${AZURE_TENANT_ID:-}"
 AZURE_SUBSCRIPTION_ID="${AZURE_SUBSCRIPTION_ID:-}"
 AZURE_CLIENT_ID="${AZURE_CLIENT_ID:-}"
-AZURE_LOCATION="${AZURE_LOCATION:-}"
+AZURE_REGION="${AZURE_REGION:-}"
 INFRA_TEMPLATE_REPO="${INFRA_TEMPLATE_REPO:-}"
 INFRA_TEMPLATE_REF="${INFRA_TEMPLATE_REF:-}"
 APP_TEMPLATE_REPO="${APP_TEMPLATE_REPO:-}"
@@ -95,7 +95,7 @@ while [[ $# -gt 0 ]]; do
     --azure-tenant-id)        AZURE_TENANT_ID="$2";        shift 2 ;;
     --azure-subscription-id)  AZURE_SUBSCRIPTION_ID="$2";  shift 2 ;;
     --azure-client-id)        AZURE_CLIENT_ID="$2";        shift 2 ;;
-    --azure-location)         AZURE_LOCATION="$2";         shift 2 ;;
+    --azure-region)           AZURE_REGION="$2";           shift 2 ;;
     --infra-template-repo)    INFRA_TEMPLATE_REPO="$2";    shift 2 ;;
     --infra-template-ref)     INFRA_TEMPLATE_REF="$2";     shift 2 ;;
     --app-template-repo)      APP_TEMPLATE_REPO="$2";      shift 2 ;;
@@ -148,7 +148,7 @@ PAYLOAD=$(jq -nc \
   --arg tid        "$AZURE_TENANT_ID" \
   --arg sub        "$AZURE_SUBSCRIPTION_ID" \
   --arg cid        "$AZURE_CLIENT_ID" \
-  --arg loc        "$AZURE_LOCATION" \
+  --arg loc        "$AZURE_REGION" \
   --arg infra_tmpl "$INFRA_TEMPLATE_REPO" \
   --arg infra_ref  "$INFRA_TEMPLATE_REF" \
   --arg app_tmpl   "$APP_TEMPLATE_REPO" \
@@ -167,7 +167,7 @@ PAYLOAD=$(jq -nc \
     + (if $tid       != "" then {azure_tenant_id:        $tid}       else {} end)
     + (if $sub       != "" then {azure_subscription_id:  $sub}       else {} end)
     + (if $cid       != "" then {azure_client_id:        $cid}       else {} end)
-    + (if $loc       != "" then {azure_location:         $loc}       else {} end)
+    + (if $loc       != "" then {azure_region:           $loc}       else {} end)
     + (if $infra_ref != "" then {infra_template_ref:     $infra_ref} else {} end)
     + (if $app_tmpl  != "" then {app_template_repo:      $app_tmpl}  else {} end)
     + (if $app_ref   != "" then {app_template_ref:       $app_ref}   else {} end)
