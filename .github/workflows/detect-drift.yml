@@ -235,6 +235,24 @@ jobs:
             fi
           done
 
+          # `all`, or a comma-separated subset of dev/staging/prod.
+          if [[ "$ENVIRONMENT" != "all" ]]; then
+            ENV_OK=false
+            IFS=',' read -ra ENV_ARR <<<"$ENVIRONMENT"
+            for env in "${ENV_ARR[@]}"; do
+              env="$(echo "$env" | xargs)"
+              case "$env" in
+                "") ;;
+                dev|staging|prod) ENV_OK=true ;;
+                *) ENV_OK=false; break ;;
+              esac
+            done
+            if [[ "$ENV_OK" != "true" ]]; then
+              echo "::error::environment must be one of all, dev, staging, prod (got '${ENVIRONMENT}')"
+              exit 1
+            fi
+          fi
+
           APPS_JSON="$(to_json_array "$APP_NAMES")"
           if [[ "$ENVIRONMENT" == "all" ]]; then
             ENVS_JSON='["dev","staging","prod"]'

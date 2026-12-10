@@ -177,10 +177,10 @@ jobs:
             echo "::error::app_name must be 3-22 chars, lowercase alphanumeric and hyphens, no leading/trailing hyphen"
             exit 1
           fi
-          if [[ "$ENVIRONMENT" != "dev" && "$ENVIRONMENT" != "staging" && "$ENVIRONMENT" != "prod" ]]; then
-            echo "::error::environment must be one of dev, staging, prod"
-            exit 1
-          fi
+          case "$ENVIRONMENT" in
+            dev|staging|prod) ;;
+            *) echo "::error::environment must be one of dev, staging, prod (got '${ENVIRONMENT}')"; exit 1 ;;
+          esac
           if [[ "$WAIT_FOR_COMPLETION" != "true" && "$WAIT_FOR_COMPLETION" != "false" ]]; then
             echo "::error::wait_for_completion must be either true or false"
             exit 1
