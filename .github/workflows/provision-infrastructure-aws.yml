@@ -1475,7 +1475,8 @@ jobs:
   #      iam:UpdateAssumeRolePolicy on itself, and a statement federating
   #      token.actions.githubusercontent.com must already exist — creating a
   #      trust statement from scratch is a setup-time decision, not something
-  #      this workflow should guess at.
+  #      this workflow should guess at. See docs/setup-aws.md, Step 3 (Allow
+  #      the role to manage its own trust policy).
   #
   #      The subject prefix is queried from GitHub rather than assembled from
   #      the repo name: repos created after 2026-07-15 present immutable-ID
@@ -1533,6 +1534,18 @@ jobs:
             exit 1
           fi
           SUBJECT="${PREFIX}:environment:${ENV}"
+          TARGET="role \`${ROLE_NAME}\`"
+          # One summary row per environment: the subject, where it is
+          # registered, and the outcome.
+          report() {
+            {
+              echo "### Identity registration · \`${ENV}\`"
+              echo ""
+              echo "| Subject | Registered on | Outcome |"
+              echo "|---------|---------------|---------|"
+              echo "| \`${SUBJECT}\` | ${TARGET} | $1 |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
           echo "Ensuring trust subject '${SUBJECT}' on role '${ROLE_NAME}'…"
 
           CURRENT=$(aws iam get-role --role-name "$ROLE_NAME" \
@@ -1563,7 +1576,8 @@ jobs:
           done <<<"$SUBS"
 
           if [[ "$ALREADY" == "true" ]]; then
-            echo "Subject '${SUBJECT}' is already trusted by '${ROLE_NAME}' — nothing to do"
+            echo "Trust subject '${SUBJECT}' already registered on role '${ROLE_NAME}' — nothing to do"
+            report "already present"
             exit 0
           fi
 
@@ -1596,6 +1610,7 @@ jobs:
             --role-name "$ROLE_NAME" \
             --policy-document "$UPDATED"
           echo "Registered trust subject '${SUBJECT}' on role '${ROLE_NAME}'"
+          report "registered"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 16. Observe the CI run that template-generation auto-triggered.
