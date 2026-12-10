@@ -617,7 +617,9 @@ jobs:
             echo "_Infrastructure apply and verify results will be added in a follow-up comment._"
           } > /tmp/infra-issue-body.md
 
-          echo "title=${TITLE_PREFIX} (AWS) — ${ENV_LIST}" >> "$GITHUB_OUTPUT"
+          # Run type, application, cloud, environments, date and run number:
+          # unique per run and readable outside the repository.
+          echo "title=${TITLE_PREFIX} — ${APP_NAME} (AWS) / ${ENV_LIST} — $(date -u +%F) · run #${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Open issue
         id: issue
@@ -1243,7 +1245,9 @@ jobs:
             echo "_Environment settings, CI/CD details, and a run summary will be added in a follow-up comment._"
           } > /tmp/app-issue-body.md
 
-          echo "title=${TITLE_PREFIX} (AWS) — ${ENV_LIST}" >> "$GITHUB_OUTPUT"
+          # Run type, application, cloud, environments, date and run number:
+          # unique per run and readable outside the repository.
+          echo "title=${TITLE_PREFIX} — ${APP_NAME} (AWS) / ${ENV_LIST} — $(date -u +%F) · run #${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Open issue
         id: issue
