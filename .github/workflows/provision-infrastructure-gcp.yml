@@ -1005,14 +1005,112 @@ jobs:
           echo "Environment '${ENV}' configured on ${REPO_FULL}"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 15. Observe the CI run that template generation auto-triggered, and
+  # 15. Let the app repo's environment-scoped OIDC subject impersonate the
+  #      platform service account through the Workload Identity Federation
+  #      pool, so the app repo's deploy can authenticate. Without it the
+  #      deploy fails at google-github-actions/auth with a permission denied
+  #      on iam.serviceAccounts.getAccessToken. Always runs (idempotent: skips
+  #      when the member is already bound) so re-invocations can register
+  #      additional environments.
+  #
+  #      Prerequisites (one-time GCP setup): the provider maps
+  #      google.subject=assertion.sub and its attribute condition admits the
+  #      app repos, and the platform service account holds
+  #      roles/iam.serviceAccountAdmin on itself (to edit its own IAM policy).
+  # ────────────────────────────────────────────────────────────────────────────
+  configure-workload-identity:
+    name: "Workload identity · ${{ matrix.environment }}"
+    needs: [resolve-inputs, create-app-repo]
+    if: needs.resolve-inputs.outputs.with_app_repo == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # Serialised: every environment edits the same service account IAM
+      # policy, and concurrent read-modify-write cycles conflict on its etag.
+      max-parallel: 1
+      matrix:
+        environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
+    steps:
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id:                 ${{ needs.resolve-inputs.outputs.gcp_project_id }}
+          workload_identity_provider: ${{ needs.resolve-inputs.outputs.gcp_workload_identity_provider }}
+          service_account:            ${{ needs.resolve-inputs.outputs.gcp_service_account }}
+          token_format:               access_token
+
+      - name: Bind workload identity member
+        env:
+          GH_TOKEN:        ${{ secrets.GH_PAT }}
+          PROJECT_ID:      ${{ needs.resolve-inputs.outputs.gcp_project_id }}
+          WIF_PROVIDER:    ${{ needs.resolve-inputs.outputs.gcp_workload_identity_provider }}
+          SERVICE_ACCOUNT: ${{ needs.resolve-inputs.outputs.gcp_service_account }}
+          REPO_FULL:       ${{ needs.create-app-repo.outputs.repo_full }}
+          ENV:             ${{ matrix.environment }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$WIF_PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$ ]]; then
+            echo "::error::gcp_workload_identity_provider must be the provider's full resource name with the project NUMBER (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>); got '${WIF_PROVIDER}'."
+            exit 1
+          fi
+          POOL="${WIF_PROVIDER%/providers/*}"
+
+          # GitHub decides the token's subject format per repository
+          # (immutable-ID or legacy form), and the binding matches it
+          # verbatim: ask GitHub for the repo's actual prefix.
+          PREFIX=$(gh api "repos/${REPO_FULL}/actions/oidc/customization/sub" \
+                     --jq '.sub_claim_prefix // empty' 2>/dev/null || true)
+          if [[ -z "$PREFIX" ]]; then
+            echo "::error::Could not read the OIDC subject prefix of ${REPO_FULL} (GET repos/${REPO_FULL}/actions/oidc/customization/sub returned nothing). Binding a guessed subject would break the app repo's deploy, so failing here instead. Check that GH_PAT can read the repo's Actions OIDC settings."
+            exit 1
+          fi
+          SUBJECT="${PREFIX}:environment:${ENV}"
+          # google.subject is limited to 127 bytes; a longer one never matches.
+          if [[ $(printf '%s' "$SUBJECT" | wc -c) -gt 127 ]]; then
+            echo "::error::OIDC subject '${SUBJECT}' exceeds the 127-byte limit of google.subject. Use a shorter app name or map google.subject to a shorter attribute in the provider."
+            exit 1
+          fi
+          MEMBER="principal://iam.googleapis.com/${POOL}/subject/${SUBJECT}"
+          ROLE="roles/iam.workloadIdentityUser"
+
+          POLICY=$(gcloud iam service-accounts get-iam-policy "$SERVICE_ACCOUNT" \
+                     --project "$PROJECT_ID" --format json)
+          BOUND=$(jq -r --arg r "$ROLE" '.bindings[]? | select(.role == $r and (.condition == null)) | .members[]' <<<"$POLICY")
+
+          if grep -qxF "$MEMBER" <<<"$BOUND"; then
+            echo "Member '${MEMBER}' already holds ${ROLE} on ${SERVICE_ACCOUNT} — nothing to do"
+            exit 0
+          fi
+
+          # A recreated repo presents a new immutable ID, leaving the old
+          # member unusable. Removing identity bindings is an operator's
+          # decision, so it is only reported.
+          OWNER="${REPO_FULL%%/*}"; NAME="${REPO_FULL#*/}"
+          STALE=$(grep -E "/subject/repo:${OWNER}(@[0-9]+)?/${NAME}(@[0-9]+)?:environment:${ENV}$" <<<"$BOUND" || true)
+          if [[ -n "$STALE" ]]; then
+            while IFS= read -r M; do
+              echo "::warning::Stale workload identity member for ${REPO_FULL} / ${ENV} (the repo was likely deleted and recreated): ${M}. Remove it with: gcloud iam service-accounts remove-iam-policy-binding ${SERVICE_ACCOUNT} --project ${PROJECT_ID} --role ${ROLE} --member '${M}'"
+            done <<<"$STALE"
+          fi
+
+          gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" \
+            --project   "$PROJECT_ID" \
+            --role      "$ROLE" \
+            --member    "$MEMBER" \
+            --condition None \
+            --format    none
+          echo "Bound '${MEMBER}' to ${ROLE} on ${SERVICE_ACCOUNT}"
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 16. Observe the CI run that template generation auto-triggered, and
   #     propagate its conclusion as this job's status. Contract with the app
   #     template: ci.yml runs build/test AND the dev deploy in the same run.
   #     Skipped on re-runs: the auto-trigger only happens at creation time.
   # ────────────────────────────────────────────────────────────────────────────
   observe-ci:
     name: Observe CI in app repo
-    needs: [resolve-inputs, create-app-repo, configure-environments]
+    needs: [resolve-inputs, create-app-repo, configure-environments, configure-workload-identity]
     if: needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-app-repo.outputs.repo_existed == 'false'
     runs-on: ubuntu-latest
     outputs:
@@ -1052,14 +1150,14 @@ jobs:
           echo "CI run #${CI_RUN_ID} succeeded: ${CI_RUN_URL}"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 16. Comment on the app repo issue with the app-specific run summary:
-  #     env config result and CI/CD run. Waits for configure-environments so
-  #     its result is available on reconcile runs too, where observe-ci is
-  #     skipped.
+  # 17. Comment on the app repo issue with the app-specific run summary:
+  #     env config result, workload identity bindings, CI/CD run. Waits for
+  #     both configuration jobs so their results are available on reconcile
+  #     runs too, where observe-ci is skipped.
   # ────────────────────────────────────────────────────────────────────────────
   comment-app-issue:
     name: Comment on app issue
-    needs: [resolve-inputs, create-app-repo, create-run-issue, configure-environments, observe-ci]
+    needs: [resolve-inputs, create-app-repo, create-run-issue, configure-environments, configure-workload-identity, observe-ci]
     if: always() && needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-run-issue.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -1083,6 +1181,7 @@ jobs:
           CI_RUN_URL:    ${{ needs.observe-ci.outputs.ci_run_url }}
           CI_CONCLUSION: ${{ needs.observe-ci.outputs.ci_conclusion }}
           ENV_RESULT:    ${{ needs.configure-environments.result }}
+          WIF_RESULT:    ${{ needs.configure-workload-identity.result }}
         run: |
           fmt() {
             local url="$1" status="$2"
@@ -1095,11 +1194,12 @@ jobs:
 
           PROV_ROW="| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
           ENV_ROW="| Environment settings | \`${ENV_RESULT:-unknown}\` |"
+          WIF_ROW="| Workload identity bindings | \`${WIF_RESULT:-unknown}\` |"
 
           if [[ "$REPO_EXISTED" == "false" ]]; then
             HEADING="Bootstrap run summary"
             CI_ROW="| CI + dev deploy (app repo) | $(fmt "$CI_RUN_URL" "${CI_CONCLUSION:-skipped}")${CI_RUN_ID:+ (run #${CI_RUN_ID})} |"
-            ROWS=$(printf '%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$CI_ROW")
+            ROWS=$(printf '%s\n%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$WIF_ROW" "$CI_ROW")
             if [[ "$CI_CONCLUSION" == "success" ]]; then
               CLOSING="The application repository is now ready for development. Its README is still the template's — replace it with your application's. Every push to \`main\` runs CI and, on success, deploys to dev."
             else
@@ -1108,8 +1208,8 @@ jobs:
             fi
           else
             HEADING="Reconcile run summary"
-            ROWS=$(printf '%s\n%s' "$PROV_ROW" "$ENV_ROW")
-            CLOSING="Requested environment(s) reconciled. Environment settings have been updated. If you need a fresh deploy, run the CI workflow from the app repo's Actions tab."
+            ROWS=$(printf '%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$WIF_ROW")
+            CLOSING="Requested environment(s) reconciled. Environment settings and workload identity bindings have been updated. If you need a fresh deploy, run the CI workflow from the app repo's Actions tab."
           fi
 
           {
@@ -1141,7 +1241,7 @@ jobs:
           fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 17. Consolidated platform-side step summary, linking to the per-repo
+  # 18. Consolidated platform-side step summary, linking to the per-repo
   #     issues where the full run details live.
   # ────────────────────────────────────────────────────────────────────────────
   final-summary:
