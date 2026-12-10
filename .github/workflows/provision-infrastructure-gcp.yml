@@ -1268,14 +1268,27 @@ jobs:
           fi
           MEMBER="principal://iam.googleapis.com/${POOL}/subject/${SUBJECT}"
           ROLE="roles/iam.workloadIdentityUser"
-          echo "Ensuring principal '${MEMBER}' holds ${ROLE} on '${SERVICE_ACCOUNT}'…"
+          TARGET="service account \`${SERVICE_ACCOUNT}\`"
+          # One summary row per environment: the subject, where it is
+          # registered, and the outcome.
+          report() {
+            {
+              echo "### Identity registration · \`${ENV}\`"
+              echo ""
+              echo "| Subject | Registered on | Outcome |"
+              echo "|---------|---------------|---------|"
+              echo "| \`${SUBJECT}\` | ${TARGET} | $1 |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          echo "Ensuring principal '${MEMBER}' on service account '${SERVICE_ACCOUNT}'…"
 
           POLICY=$(gcloud iam service-accounts get-iam-policy "$SERVICE_ACCOUNT" \
                      --project "$PROJECT_ID" --format json)
           BOUND=$(jq -r --arg r "$ROLE" '.bindings[]? | select(.role == $r and .condition == null) | .members[]' <<<"$POLICY")
 
           if grep -qxF "$MEMBER" <<<"$BOUND"; then
-            echo "Principal '${MEMBER}' is already bound on '${SERVICE_ACCOUNT}' — nothing to do"
+            echo "Principal '${MEMBER}' already registered on service account '${SERVICE_ACCOUNT}' — nothing to do"
+            report "already present"
             exit 0
           fi
 
@@ -1296,7 +1309,12 @@ jobs:
             --member    "$MEMBER" \
             --condition None \
             --format    none
-          echo "Bound principal '${MEMBER}' on '${SERVICE_ACCOUNT}'"
+          echo "Registered principal '${MEMBER}' on service account '${SERVICE_ACCOUNT}'"
+          if [[ -n "$STALE" ]]; then
+            report "registered — stale entry reported (see warnings)"
+          else
+            report "registered"
+          fi
 
   # ────────────────────────────────────────────────────────────────────────────
   # 16. Observe the CI run that template-generation auto-triggered.

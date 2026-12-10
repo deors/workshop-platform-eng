@@ -1480,7 +1480,8 @@ jobs:
   #      Prerequisite: the SP itself must be an Owner of its own App
   #      Registration AND hold Application.ReadWrite.OwnedBy on Microsoft
   #      Graph (admin consent) to manage its own federated credentials.
-  #      See docs/setup-azure.md step 5.
+  #      See docs/setup-azure.md, Step 3 (Allow the SP to manage its own
+  #      federated credentials).
   # ────────────────────────────────────────────────────────────────────────────
   configure-federated-credentials:
     name: "Federated credential · ${{ matrix.environment }}"
@@ -1520,12 +1521,26 @@ jobs:
             exit 1
           fi
           SUBJECT="${PREFIX}:environment:${ENV}"
+          TARGET="App Registration \`${APP_ID}\`"
+          # One summary row per environment: the subject, where it is
+          # registered, and the outcome.
+          report() {
+            {
+              echo "### Identity registration · \`${ENV}\`"
+              echo ""
+              echo "| Subject | Registered on | Outcome |"
+              echo "|---------|---------------|---------|"
+              echo "| \`${SUBJECT}\` | ${TARGET} | $1 |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          echo "Ensuring federated credential for subject '${SUBJECT}' on App Registration '${APP_ID}'…"
 
           # Idempotent: skip if a credential with this exact subject already exists.
           EXISTING=$(az ad app federated-credential list --id "$APP_ID" \
             --query "[?subject=='${SUBJECT}'].id | [0]" -o tsv 2>/dev/null || true)
           if [[ -n "$EXISTING" ]]; then
-            echo "Federated credential for '${SUBJECT}' already exists — skipping"
+            echo "Federated credential for subject '${SUBJECT}' already registered on App Registration '${APP_ID}' — nothing to do"
+            report "already present"
             exit 0
           fi
 
@@ -1544,6 +1559,7 @@ jobs:
           STALE_SUBJECT=$(az ad app federated-credential list --id "$APP_ID" \
             --query "[?name=='${NAME}'].subject | [0]" -o tsv 2>/dev/null || true)
           if [[ -n "$STALE_SUBJECT" ]]; then
+            report "not registered — stale credential conflict (see below)"
             {
               echo "## Federated credential conflict — \`${ENV}\`"
               echo ""
@@ -1580,7 +1596,8 @@ jobs:
           }
           JSON
           )
-          echo "Registered federated credential '${NAME}' for subject '${SUBJECT}'"
+          echo "Registered federated credential '${NAME}' for subject '${SUBJECT}' on App Registration '${APP_ID}'"
+          report "registered"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 16. Observe the CI run that template-generation auto-triggered.
