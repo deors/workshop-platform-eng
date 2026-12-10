@@ -1460,8 +1460,8 @@ jobs:
           set_var AZURE_TENANT_ID       "$TID"
           set_var AZURE_SUBSCRIPTION_ID "$SUB"
           set_var AZURE_CLIENT_ID       "$CID"
-          set_var AZURE_RESOURCE_GROUP  "rg-${APP_NAME}-${ENV}-${AZURE_REGION}"
-          set_var AZURE_WEBAPP_NAME     "app-${APP_NAME}-${ENV}-${AZURE_REGION}"
+          set_var AZURE_RESOURCE_GROUP  "rg-${APP_NAME}-${ENV}"
+          set_var AZURE_WEBAPP_NAME     "app-${APP_NAME}-${ENV}"
 
           # The app repo's deploy router (deploy.yml) picks its cloud-specific
           # reusable workflow from this environment-scoped variable, so each
