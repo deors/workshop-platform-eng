@@ -103,7 +103,9 @@ jobs:
     runs-on: ubuntu-latest
     # Bind to the GitHub Environment so the env-scoped federated credential
     # (`repo:<org>/<repo>:environment:<env>`) matches the OIDC token subject.
-    environment: ${{ inputs.environment || github.event.client_payload.environment }}
+    # An unknown value binds no environment (binding one would create it);
+    # the Resolve inputs step then rejects it.
+    environment: ${{ contains(fromJSON('["dev","staging","prod"]'), inputs.environment || github.event.client_payload.environment) && (inputs.environment || github.event.client_payload.environment) || '' }}
 
     steps:
       - name: Resolve inputs
@@ -185,6 +187,13 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+          # The dispatch UI offers a fixed choice; workflow_call and
+          # repository_dispatch do not.
+          case "$ENVIRONMENT" in
+            dev|staging|prod) ;;
+            *) echo "::error::environment must be one of dev, staging, prod (got '${ENVIRONMENT}')"; exit 1 ;;
+          esac
 
           # Derive the infra repo from the app name for standalone runs that
           # don't pass it explicitly. Matches the orchestrator's convention

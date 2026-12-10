@@ -181,10 +181,10 @@ jobs:
             echo "::error::app_name must be 3-22 chars, lowercase alphanumeric and hyphens, no leading/trailing hyphen"
             exit 1
           fi
-          if [[ "$ENVIRONMENT" != "dev" && "$ENVIRONMENT" != "staging" && "$ENVIRONMENT" != "prod" ]]; then
-            echo "::error::environment must be one of dev, staging, prod"
-            exit 1
-          fi
+          case "$ENVIRONMENT" in
+            dev|staging|prod) ;;
+            *) echo "::error::environment must be one of dev, staging, prod (got '${ENVIRONMENT}')"; exit 1 ;;
+          esac
 
           RG_NAME="rg-${APP_NAME}-${ENVIRONMENT}"
           APP_REPO_FULL="${GITHUB_REPOSITORY_OWNER}/${APP_NAME}"

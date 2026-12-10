@@ -225,6 +225,12 @@ jobs:
             exit 1
           fi
 
+          # The dispatch UI offers a fixed choice; repository_dispatch does not.
+          case "$ENVIRONMENT" in
+            dev|staging|prod|all) ;;
+            *) echo "::error::environment must be one of dev, staging, prod, all (got '${ENVIRONMENT}')"; exit 1 ;;
+          esac
+
           # Note: azure_tenant_id, azure_subscription_id, azure_client_id are GUIDs that
           # identify Azure resources/principals. They are not secrets in an OIDC flow
           # (security comes from the federated credential subject claim). They are

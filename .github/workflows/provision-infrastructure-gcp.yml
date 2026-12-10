@@ -243,6 +243,12 @@ jobs:
             exit 1
           fi
 
+          # The dispatch UI offers a fixed choice; repository_dispatch does not.
+          case "$ENVIRONMENT" in
+            dev|staging|prod|all) ;;
+            *) echo "::error::environment must be one of dev, staging, prod, all (got '${ENVIRONMENT}')"; exit 1 ;;
+          esac
+
           # The provider name is parsed in configure-workload-identity for the
           # pool that scopes the app repo's principal. A malformed name would
           # silently yield a wrong principal rather than an error, so it is
