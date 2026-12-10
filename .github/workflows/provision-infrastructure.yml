@@ -1472,11 +1472,6 @@ jobs:
   #      Always runs (idempotent: skips if the subject already has a
   #      credential) so re-invocations can register additional environments.
   #
-  #      The subject prefix is queried from GitHub rather than assembled from
-  #      the repo name: repos created after 2026-07-15 present immutable-ID
-  #      subjects (repo:owner@123/name@456:...), older repos the legacy
-  #      repo:owner/name form, and Entra matches subjects verbatim.
-  #
   #      Prerequisite: the SP itself must be an Owner of its own App
   #      Registration AND hold Application.ReadWrite.OwnedBy on Microsoft
   #      Graph (admin consent) to manage its own federated credentials.

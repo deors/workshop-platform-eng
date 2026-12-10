@@ -1,5 +1,13 @@
 name: Azure - Delete Resource Group
 
+# Deletes an Azure resource group and every resource inside it: an
+# environment's infrastructure (rg-<app>-<env>) or an application's state
+# backend (rg-<app>-tfstate). Optionally waits until Azure confirms the
+# deletion, and reports the outcome as `resource_group_status`.
+#
+# Reusable workflow only: launched by delete-app-resources-single.yml and
+# delete-app-resources-all.yml; it cannot be started on its own.
+
 on:
   workflow_call:
     inputs:

@@ -1,12 +1,11 @@
 name: AWS - Delete Resource Group
 
-# Deletes an AWS Resource Group OBJECT. Callable-only leaf, mirroring
-# delete-resource-group.yml on the Azure side.
+# Deletes an AWS Resource Group OBJECT.
 #
-# ⚠️ IMPORTANT SEMANTIC DIFFERENCE FROM AZURE ⚠️
+# Reusable workflow only: launched by delete-app-resources-single-aws.yml and
+# delete-app-resources-all-aws.yml; it cannot be started on its own.
 #
-# An Azure resource group is a CONTAINER: `az group delete` destroys every
-# resource inside it, and the Azure delete family relies on exactly that.
+# ⚠️ AN AWS RESOURCE GROUP IS NOT A CONTAINER ⚠️
 #
 # An AWS resource group is only a SAVED TAG QUERY. `aws resource-groups
 # delete-group` removes the query object and NOTHING ELSE — every resource

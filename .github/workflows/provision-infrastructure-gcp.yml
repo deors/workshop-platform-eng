@@ -1202,11 +1202,6 @@ jobs:
   #      an attribute condition that admits the app repos — creating or
   #      changing the pool and provider is a setup-time decision, not
   #      something this workflow should guess at.
-  #
-  #      The subject prefix is queried from GitHub rather than assembled from
-  #      the repo name: repos created after 2026-07-15 present immutable-ID
-  #      subjects (repo:owner@123/name@456:...), older repos the legacy
-  #      repo:owner/name form, and the principal matches it verbatim.
   # ────────────────────────────────────────────────────────────────────────────
   configure-workload-identity:
     name: "Workload identity · ${{ matrix.environment }}"
