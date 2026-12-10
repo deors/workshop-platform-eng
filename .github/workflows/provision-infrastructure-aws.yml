@@ -679,7 +679,7 @@ jobs:
           category:        checkov-terraform-${{ matrix.environment }}
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 6. Terraform format check (once, not per-environment)
+  # 6. OpenTofu format check (once, not per-environment)
   # ────────────────────────────────────────────────────────────────────────────
   fmt:
     name: OpenTofu fmt check
@@ -701,7 +701,7 @@ jobs:
           tofu_wrapper: false
 
       - name: Check formatting
-        run: tofu fmt -check -recursive infra-repo/terraform/
+        run: tofu fmt -check -diff -recursive infra-repo/terraform/
 
   # ────────────────────────────────────────────────────────────────────────────
   # 7. Bootstrap remote state storage (idempotent – safe to run every time).
