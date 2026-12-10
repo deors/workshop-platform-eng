@@ -479,7 +479,7 @@ jobs:
             # the provisioner relies on for reconcile runs.
             printf 'app_name               = "%s"\n' "$APP_NAME"        >  terraform.tfvars
             printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID" >> terraform.tfvars
-            printf 'location               = "%s"\n' "$REGION"          >> terraform.tfvars
+            printf 'azure_region           = "%s"\n' "$REGION"          >> terraform.tfvars
             printf 'container_image        = "%s"\n' "mcr.microsoft.com/appsvc/staticsite:latest" >> terraform.tfvars
             printf 'container_registry_url = "%s"\n' "${REGISTRY:-}"    >> terraform.tfvars
 
