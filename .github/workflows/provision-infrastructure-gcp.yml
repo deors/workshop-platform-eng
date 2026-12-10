@@ -288,7 +288,11 @@ jobs:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           GCP_PROJECT_ID: ${{ steps.params.outputs.gcp_project_id }}
         run: |
-          # Must match the formula in scripts/bootstrap-tfstate-gcp.sh exactly
+          # Must match the formula in scripts/bootstrap-tfstate-gcp.sh exactly.
+          # The project ID is kept whole, never truncated: project IDs (6-30
+          # chars) are globally unique but often share prefixes, so a cut
+          # could collide across projects, and the full name fits the 63-char
+          # bucket limit (9 + 20 + 1 + 30 = 60 at most).
           APP_SHORT=$(echo "$APP_NAME" | tr '[:upper:]' '[:lower:]' | tr -d '_' | cut -c1-20)
           echo "bucket=tf-state-${APP_SHORT}-${GCP_PROJECT_ID}" >> "$GITHUB_OUTPUT"
 
