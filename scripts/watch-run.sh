@@ -2,8 +2,8 @@
 # watch-run.sh
 # Discover a workflow run on a remote repo by filename or display-name match,
 # then wait for it to finish and report its conclusion. Used by the
-# provision-infrastructure workflow to observe the CI run it dispatches in
-# the application repo and the deploy run that CI is expected to chain into.
+# provisioning workflows to observe the CI run GitHub starts on the first push
+# to a new application repo; the dev deploy runs inside that CI run.
 #
 # Usage:
 #   scripts/watch-run.sh \

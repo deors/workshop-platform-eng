@@ -31,8 +31,8 @@ name: AWS - Detect Drift
 
 on:
   schedule:
-    # Weekly, Mondays at 06:23 UTC — one hour after the Azure sweep
-    # (detect-drift.yml) so the two do not contend for runners.
+    # Weekly, Mondays at 06:23 UTC — an hour apart from the platform's other
+    # scheduled drift sweeps, so they do not contend for runners.
     #
     # To change the cadence, edit the `cron` expression below. It CANNOT be
     # driven by a repository variable or environment variable: GitHub does not
@@ -288,8 +288,7 @@ jobs:
           aws-region:     ${{ needs.resolve-inputs.outputs.aws_region }}
 
       # The state bucket name embeds the account ID, which is only known after
-      # the role has been assumed — so this runs after the login step, unlike
-      # the Azure workflow where the subscription ID is an input.
+      # the role has been assumed — so this runs after the login step.
       - name: Derive repo and tfstate names
         id: names
         env:
@@ -356,9 +355,9 @@ jobs:
           #    this job checks out only the infra repo, not the platform repo).
           #    They turn the refresh-only plan JSON (`tofu show -json`) into
           #    a readable breakdown and a compact count line. The plan JSON
-          #    schema is provider-agnostic, so these are identical to the Azure
-          #    workflow's. Only attribute NAMES and resource ADDRESSES are
-          #    emitted — never values — so the summary cannot leak secrets.
+          #    schema is provider-agnostic, so they work for any template. Only
+          #    attribute NAMES and resource ADDRESSES are emitted — never
+          #    values — so the summary cannot leak secrets.
           #
           #    Refresh-only drift lives under `.resource_drift[]`, each entry an
           #    action on a resource detected between prior state and reality:
@@ -430,8 +429,8 @@ jobs:
           # both a missing state object and an empty one). The bottom-right cell
           # is the classic case and uses `plan -refresh-only -detailed-exitcode`.
           #
-          # NOTE on the "live" side: unlike Azure, an AWS resource group is only
-          # a SAVED TAG QUERY, not a container — it can exist while matching
+          # NOTE on the "live" side: an AWS resource group is only a SAVED TAG
+          # QUERY, not a container — it can exist while matching
           # nothing, and resources can exist without it. So we do not ask
           # whether `rg-<app>-<env>` exists; we count the resources carrying the
           # environment's tags via the Resource Groups Tagging API, which is

@@ -1,10 +1,10 @@
 name: AWS - Delete Application Resources (All Environments + tfstate)
 
-# Retires an entire application on AWS, mirroring delete-app-resources-all.yml
-# on the Azure side: every environment in turn, then the Terraform state backend.
+# Retires an entire application on AWS: every environment in turn, then the
+# Terraform state backend.
 #
 # The application and infrastructure REPOSITORIES are never deleted — only the
-# GitHub Environments inside the app repo, matching the Azure behaviour.
+# GitHub Environments inside the app repo.
 #
 # Ordering matters and is enforced by `needs`: the state backend is destroyed
 # LAST, because every per-environment `tofu destroy` reads and writes the

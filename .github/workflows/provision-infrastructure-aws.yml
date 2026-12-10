@@ -416,11 +416,10 @@ jobs:
               echo "::error::Environment promotion gate could not check '$1' (state backend query failed): ${OUT}"
               exit 1
             fi
-            # A deleted AWS environment deliberately leaves an accurate-EMPTY
-            # state object behind (unlike Azure, which removes the blob), so
-            # presence alone is not proof: the state must actually track
-            # resources. Only the resource count is read — state contents are
-            # never printed.
+            # A deleted environment deliberately leaves an accurate-EMPTY
+            # state object behind, so presence alone is not proof: the state
+            # must actually track resources. Only the resource count is read —
+            # state contents are never printed.
             N=$(aws s3 cp "s3://${BUCKET}/${KEY}" - 2>/dev/null | jq '.resources | length' 2>/dev/null || echo 0)
             [[ "$N" -gt 0 ]]
           }
@@ -1463,9 +1462,7 @@ jobs:
   #      deploy.yml in the new repo fails on aws-actions/configure-aws-credentials
   #      with "Not authorized to perform sts:AssumeRoleWithWebIdentity".
   #
-  #      This is the AWS analogue of Azure's federated credentials, but with a
-  #      crucial difference: on Azure each credential is its own object, while
-  #      here every subject lives in ONE document that may be shared by other
+  #      Every subject lives in ONE document that may be shared by other
   #      applications. So this job is a read-modify-write and is deliberately
   #      conservative — it only ever ADDS the exact subject for this app+env,
   #      to an existing GitHub-OIDC statement, and writes nothing when the
@@ -1478,12 +1475,9 @@ jobs:
   #      this workflow should guess at. See docs/setup-aws.md, Step 3 (Allow
   #      the role to manage its own trust policy).
   #
-  #      The subject prefix is queried from GitHub rather than assembled from
-  #      the repo name: repos created after 2026-07-15 present immutable-ID
-  #      subjects (repo:owner@123/name@456:...), older repos the legacy
-  #      repo:owner/name form. Note that a repo:owner/* wildcard in the trust
-  #      policy does NOT cover immutable-ID subjects — the coverage check
-  #      below correctly falls through and appends the exact subject.
+  #      A repo:owner/* wildcard in the trust policy does NOT cover
+  #      immutable-ID subjects — the coverage check below falls through and
+  #      appends the exact subject.
   # ────────────────────────────────────────────────────────────────────────────
   configure-oidc-trust:
     name: "OIDC trust · ${{ matrix.environment }}"

@@ -1,7 +1,6 @@
 name: AWS - Delete Application Resources (Single Environment)
 
-# Tears down ONE environment of an application on AWS, mirroring
-# delete-app-resources-single.yml on the Azure side:
+# Tears down ONE environment of an application on AWS:
 #
 #   1. destroy the infrastructure, then the ECS task-definition revisions and
 #      CloudWatch log groups the destroy leaves behind
@@ -9,14 +8,12 @@ name: AWS - Delete Application Resources (Single Environment)
 #   3. remove the application repo's GitHub Environment and its variables
 #   4. remove the environment's OIDC trust subject
 #
-# The application REPOSITORY is never deleted — only the Environment inside it,
-# exactly as the Azure workflow behaves.
+# The application REPOSITORY is never deleted — only the Environment inside it.
 #
 # HOW THE INFRASTRUCTURE IS DESTROYED
 #
-# The Azure workflow deletes `rg-<app>-<env>` and Azure removes everything
-# inside it. AWS has no equivalent: a resource group is only a saved tag query,
-# so deleting it destroys nothing. Teardown therefore runs `tofu destroy`
+# An AWS resource group is only a saved tag query, so deleting it destroys
+# nothing. Teardown therefore runs `tofu destroy`
 # against the recorded state in the app's infra repo, which is both authoritative
 # about what exists and aware of the dependency ordering AWS demands (drain the
 # ECS service before the cluster, release ENIs before the subnets, delete the
@@ -485,9 +482,8 @@ jobs:
           role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
           aws-region:     ${{ needs.validate.outputs.aws_region }}
 
-      # Azure removes the environment's federated credential from the AD app.
-      # The AWS analogue is the GitHub OIDC subject inside the IAM role's trust
-      # policy. This is a read-modify-write of a document that may be SHARED by
+      # The environment's access is the GitHub OIDC subject inside the IAM
+      # role's trust policy. This is a read-modify-write of a document that may be SHARED by
       # other applications, so it is deliberately conservative: it removes only
       # this app+environment's subject (in either GitHub subject format —
       # legacy or immutable-ID), drops a statement solely if

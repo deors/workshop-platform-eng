@@ -1,10 +1,10 @@
 name: Azure - Delete Application Resources (All Environments + tfstate)
 
-# Retires an entire application on Azure, mirroring delete-app-resources-all-aws.yml
-# on the AWS side: every environment in turn, then the Terraform state backend.
+# Retires an entire application on Azure: every environment in turn, then the
+# Terraform state backend.
 #
 # The application and infrastructure REPOSITORIES are never deleted — only the
-# GitHub Environments inside the app repo, matching the AWS behaviour.
+# GitHub Environments inside the app repo.
 #
 # Ordering matters and is enforced by `needs`: the state backend is deleted
 # LAST, because every per-environment cleanup deletes its state blob from the
