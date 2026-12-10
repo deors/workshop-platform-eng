@@ -31,7 +31,7 @@ on:
         type: string
         required: false
       main_domain:
-        description: "Root domain managed in Route 53 (e.g. example.com). The template issues a certificate for <app>.<env>.<main_domain>"
+        description: "Root domain managed in Route 53 (e.g. example.com); passed to the template, which serves the application under it"
         type: string
         required: true
       infra_template_repo:
@@ -213,7 +213,7 @@ jobs:
             exit 1
           fi
 
-          # The Fargate template receives a single full image reference
+          # The template receives a single full image reference
           # (registry/image:tag); the registry always has a value (ghcr.io default).
           CONTAINER_IMAGE="${CONTAINER_REGISTRY_URL}/${CONTAINER_IMAGE}"
 
@@ -637,9 +637,8 @@ jobs:
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
-  #    Per-env scoping lets us keep prod-strict baselines (ALB deletion
-  #    protection, restrictive security groups) while allowing dev/staging to
-  #    run lighter, faster-to-tear-down footprints.
+  #    Per-env scoping keeps the template's strict baseline for prod while
+  #    allowing dev/staging to run lighter, faster-to-tear-down footprints.
   # ────────────────────────────────────────────────────────────────────────────
   checkov:
     name: "Checkov · ${{ matrix.environment }}"
@@ -1039,8 +1038,8 @@ jobs:
       environment:  ${{ matrix.environment }}
       aws_region:   ${{ needs.resolve-inputs.outputs.aws_region }}
       aws_role_arn: ${{ needs.resolve-inputs.outputs.aws_role_arn }}
-      # Drives the certificate, Route 53 and end-to-end HTTPS assertions. It is
-      # mandatory for this workflow, so verify always runs the full set.
+      # Enables the template's domain-related verification checks. It is
+      # mandatory for this workflow, so verify always runs them.
       main_domain:  ${{ needs.resolve-inputs.outputs.main_domain }}
       # The verification logic lives in the provisioned infra repo (seeded from
       # the infra template at scripts/verify.sh), not in this orchestrator.
@@ -1730,8 +1729,8 @@ jobs:
             echo "${CLOSING}"
           } > /tmp/app-comment.md
 
-          # Per-environment access blocks written by the apply jobs (URL, test
-          # user or test client, credential commands — never values).
+          # Per-environment access blocks written by the apply jobs (never
+          # secret values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo
@@ -1785,8 +1784,8 @@ jobs:
             if [[ -n "$INFRA_ISSUE_URL" ]]; then echo "| Infra repo issue | $INFRA_ISSUE_URL |"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Per-environment access blocks written by the apply jobs (URL, test
-          # user or test client, credential commands — never values).
+          # Per-environment access blocks written by the apply jobs (never
+          # secret values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo

@@ -41,7 +41,7 @@ on:
         type: string
         required: true
       main_domain:
-        description: "Root domain with a public Cloud DNS zone in the project. When set, verify.sh adds load balancer, certificate and DNS checks."
+        description: "Root domain with a public Cloud DNS zone in the project. When set, the template's verification script adds its domain-related checks."
         type: string
         required: false
         default: ""
@@ -94,7 +94,7 @@ on:
         type: string
         required: false
       main_domain:
-        description: "Root domain with a public Cloud DNS zone (leave empty to skip load balancer, certificate and DNS checks)"
+        description: "Root domain with a public Cloud DNS zone (leave empty to skip the template's domain-related checks)"
         type: string
         required: false
         default: ""
@@ -269,8 +269,8 @@ jobs:
           # would report "no such resource" for a stack that is deployed and healthy.
           GCP_PROJECT:   ${{ steps.params.outputs.gcp_project_id }}
           GCP_REGION:    ${{ steps.params.outputs.gcp_region }}
-          # Optional. When set, verify.sh adds load balancer, certificate and DNS
-          # assertions.
+          # Optional. When set, the template's verification script adds its
+          # domain-related checks.
           MAIN_DOMAIN:   ${{ steps.params.outputs.main_domain }}
           VERIFY_SCRIPT: ${{ steps.params.outputs.verify_script }}
         run: |

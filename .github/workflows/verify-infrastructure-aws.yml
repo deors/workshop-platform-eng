@@ -33,7 +33,7 @@ on:
         type: string
         required: true
       main_domain:
-        description: "Root domain in Route 53. When set, verify.sh adds ACM certificate, Route 53 record and end-to-end HTTPS checks."
+        description: "Root domain managed in Route 53. When set, the template's verification script adds its domain-related checks."
         type: string
         required: false
         default: ""
@@ -78,7 +78,7 @@ on:
         type: string
         required: false
       main_domain:
-        description: "Root domain in Route 53 (leave empty to skip certificate, DNS and HTTPS checks)"
+        description: "Root domain managed in Route 53 (leave empty to skip the template's domain-related checks)"
         type: string
         required: false
         default: ""
@@ -235,8 +235,8 @@ jobs:
           # API it calls is regional, so an implicit region would report "no such
           # resource" for a stack that is deployed and healthy elsewhere.
           AWS_REGION:    ${{ steps.params.outputs.aws_region }}
-          # Optional. When set, verify.sh adds ACM certificate, Route 53 record
-          # and end-to-end HTTPS assertions.
+          # Optional. When set, the template's verification script adds its
+          # domain-related checks.
           MAIN_DOMAIN:   ${{ steps.params.outputs.main_domain }}
           VERIFY_SCRIPT: ${{ steps.params.outputs.verify_script }}
         run: |
