@@ -1232,7 +1232,7 @@ jobs:
             echo
             echo "${APP_REPO_LINE}"
             echo
-            echo "Cloud: AWS · region \`${AWS_REGION}\`"
+            echo "Cloud: AWS · Region: \`${AWS_REGION}\`"
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo

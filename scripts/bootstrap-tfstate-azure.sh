@@ -5,11 +5,11 @@
 #
 # Usage:
 #   bootstrap-tfstate-azure.sh --app-name <name> --azure-subscription-id <id> \
-#                              --location <region> \
+#                              --azure-region <region> \
 #                              [--principal-id <object-id> [--principal-type <ServicePrincipal|User|Group>]]
 #
-# --app-name, --azure-subscription-id and --location are all required; there is
-# no default location.
+# --app-name, --azure-subscription-id and --azure-region are all required;
+# there is no default region.
 #
 # --principal-id grants 'Storage Blob Data Contributor' on the storage account
 # to that object ID: the platform's service principal in CI, or your own user
@@ -35,7 +35,7 @@ skip() { echo "[bootstrap-tfstate] → $*" >&2; }
 
 APP_NAME=""
 AZURE_SUBSCRIPTION_ID=""
-LOCATION=""           # required — no default, see the check below
+AZURE_REGION=""       # required — no default, see the check below
 PRINCIPAL_ID=""      # optional: object ID to assign Storage Blob Data Contributor
 PRINCIPAL_TYPE=""    # optional: ServicePrincipal | User | Group; detected when empty
 
@@ -43,7 +43,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --app-name)              APP_NAME="$2";              shift 2 ;;
     --azure-subscription-id) AZURE_SUBSCRIPTION_ID="$2"; shift 2 ;;
-    --location)              LOCATION="$2";              shift 2 ;;
+    --azure-region)          AZURE_REGION="$2";          shift 2 ;;
     --principal-id)          PRINCIPAL_ID="$2";          shift 2 ;;
     --principal-type)        PRINCIPAL_TYPE="$2";        shift 2 ;;
     *) err "Unknown argument: $1" ;;
@@ -52,9 +52,9 @@ done
 
 [[ -z "$APP_NAME"              ]] && err "--app-name is required"
 [[ -z "$AZURE_SUBSCRIPTION_ID" ]] && err "--azure-subscription-id is required"
-# No default location: the storage account is created wherever this points, and
+# No default region: the storage account is created wherever this points, and
 # a silently-defaulted region puts the state backend somewhere nobody expects.
-[[ -z "$LOCATION"              ]] && err "--location is required"
+[[ -z "$AZURE_REGION"          ]] && err "--azure-region is required"
 
 # ── Name derivation ───────────────────────────────────────────────────────────
 # Storage account names: 3-24 chars, lowercase alphanumeric only, globally unique.
@@ -70,7 +70,7 @@ CONTAINER_NAME="tfstate"
 
 log "App name            : $APP_NAME"
 log "Azure Subscription  : $AZURE_SUBSCRIPTION_ID"
-log "Location            : $LOCATION"
+log "Azure region        : $AZURE_REGION"
 log "Resource group      : $RESOURCE_GROUP_NAME"
 log "Storage account     : $STORAGE_ACCOUNT_NAME"
 log "Container           : $CONTAINER_NAME"
@@ -102,7 +102,7 @@ else
   log "Creating resource group…"
   az group create \
     --name     "$RESOURCE_GROUP_NAME" \
-    --location "$LOCATION" \
+    --location "$AZURE_REGION" \
     --tags     "managed-by=bootstrap-tfstate" "platform=platform-engineering" \
     --output none
   ok "Resource group created"
@@ -139,7 +139,7 @@ if [[ "$ACCOUNT_EXISTS" == false ]]; then
   az storage account create \
     --name                "$STORAGE_ACCOUNT_NAME" \
     --resource-group      "$RESOURCE_GROUP_NAME" \
-    --location            "$LOCATION" \
+    --location            "$AZURE_REGION" \
     --sku                 Standard_LRS \
     --kind                StorageV2 \
     --access-tier         Hot \

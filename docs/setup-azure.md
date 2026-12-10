@@ -452,7 +452,7 @@ Resources → Run workflow**, and provide:
 | `azure_tenant_id` | no* | the tenant GUID captured in step 1 — falls back to the `PROVISION_AZURE_TENANT_ID` repository variable |
 | `azure_subscription_id` | no* | the GUID captured in step 1 — falls back to `PROVISION_AZURE_SUBSCRIPTION_ID` |
 | `azure_client_id` | no* | the `appId` captured in step 1 — falls back to `PROVISION_AZURE_CLIENT_ID` |
-| `azure_location` | no* | `westeurope` — Azure region for the tfstate storage account and every provisioned resource; falls back to `PROVISION_AZURE_LOCATION`. There is deliberately no built-in default: an implicit region silently deploys to the wrong place |
+| `azure_region` | no* | `westeurope` — Azure region for the tfstate storage account and every provisioned resource; falls back to `PROVISION_AZURE_REGION`. There is deliberately no built-in default: an implicit region silently deploys to the wrong place |
 | `infra_template_repo` | yes | the `<owner>/<name>` of the infrastructure template repo |
 | `infra_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the infra template |
 | `app_template_repo` | no | the `<owner>/<name>` of the application template repo; **leave empty to skip the app-repo phase** (infra-only run) |
@@ -479,7 +479,7 @@ repository variables and every form/CLI/API request can omit them:
 gh variable set PROVISION_AZURE_TENANT_ID       -R <org>/<platform-repo> --body "<tenant-guid>"
 gh variable set PROVISION_AZURE_SUBSCRIPTION_ID -R <org>/<platform-repo> --body "<subscription-guid>"
 gh variable set PROVISION_AZURE_CLIENT_ID       -R <org>/<platform-repo> --body "<client-guid>"
-gh variable set PROVISION_AZURE_LOCATION        -R <org>/<platform-repo> --body "westeurope"
+gh variable set PROVISION_AZURE_REGION          -R <org>/<platform-repo> --body "westeurope"
 ```
 
 A per-run input always overrides the variable (the provisioning form hides
@@ -599,7 +599,7 @@ to drive the automated sweep:
 | `DRIFT_AZURE_TENANT_ID` | yes | Azure Tenant ID used for the OIDC login. |
 | `DRIFT_AZURE_SUBSCRIPTION_ID` | yes | Azure Subscription ID hosting the apps' resources and tfstate. |
 | `DRIFT_AZURE_CLIENT_ID` | yes | Client ID of the platform App Registration. |
-| `DRIFT_AZURE_LOCATION` | yes | Azure region of the resources under check (e.g. `westeurope`). Required by the infra template; a refresh-only plan will not run without it. |
+| `DRIFT_AZURE_REGION` | yes | Azure region of the resources under check (e.g. `westeurope`). Required by the infra template; a refresh-only plan will not run without it. |
 
 Set them under **Settings → Secrets and variables → Actions → Variables**, or
 via the CLI:
@@ -610,7 +610,7 @@ gh variable set DRIFT_AZURE_ENVIRONMENTS    -R <org>/<platform-repo> --body "all
 gh variable set DRIFT_AZURE_TENANT_ID       -R <org>/<platform-repo> --body "<tenant-guid>"
 gh variable set DRIFT_AZURE_SUBSCRIPTION_ID -R <org>/<platform-repo> --body "<subscription-guid>"
 gh variable set DRIFT_AZURE_CLIENT_ID       -R <org>/<platform-repo> --body "<client-guid>"
-gh variable set DRIFT_AZURE_LOCATION        -R <org>/<platform-repo> --body "westeurope"
+gh variable set DRIFT_AZURE_REGION          -R <org>/<platform-repo> --body "westeurope"
 ```
 
 The drift job authenticates with the **branch-scoped** federated credential

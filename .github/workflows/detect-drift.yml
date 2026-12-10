@@ -46,7 +46,7 @@ on:
     # Every OTHER parameter comes from repository variables on schedule runs
     # (DRIFT_AZURE_APP_NAMES, DRIFT_AZURE_ENVIRONMENTS, DRIFT_AZURE_TENANT_ID,
     # DRIFT_AZURE_SUBSCRIPTION_ID, DRIFT_AZURE_CLIENT_ID,
-    # DRIFT_AZURE_LOCATION).
+    # DRIFT_AZURE_REGION).
     # Off-peak minute on purpose: GitHub's scheduler is best-effort and
     # top-of-hour slots are the most contended (delays of minutes to hours).
     # An odd minute doesn't guarantee punctuality, but avoids the worst of it.
@@ -76,7 +76,7 @@ on:
         description: Client ID of the Azure service principal used for OIDC login
         type: string
         required: true
-      location:
+      azure_region:
         description: Azure region of the resources under check (e.g. westeurope)
         type: string
         required: true
@@ -104,7 +104,7 @@ on:
         description: Client ID of the Azure service principal used for OIDC login
         type: string
         required: true
-      location:
+      azure_region:
         description: Azure region of the resources under check
         type: string
         required: true
@@ -141,7 +141,7 @@ jobs:
       azure_tenant_id:       ${{ steps.params.outputs.azure_tenant_id }}
       azure_subscription_id: ${{ steps.params.outputs.azure_subscription_id }}
       azure_client_id:       ${{ steps.params.outputs.azure_client_id }}
-      location:              ${{ steps.params.outputs.location }}
+      azure_region:          ${{ steps.params.outputs.azure_region }}
 
     steps:
       - name: Resolve inputs
@@ -153,7 +153,7 @@ jobs:
           IN_TENANT:    ${{ inputs.azure_tenant_id }}
           IN_SUB:       ${{ inputs.azure_subscription_id }}
           IN_CLIENT:    ${{ inputs.azure_client_id }}
-          IN_LOCATION:  ${{ inputs.location }}
+          IN_REGION:    ${{ inputs.azure_region }}
           # Schedule fallbacks (no inputs available on cron runs). All
           # DRIFT_-prefixed so it is unambiguous they exist solely to drive the
           # automated weekly drift sweep.
@@ -162,7 +162,7 @@ jobs:
           VAR_TENANT:   ${{ vars.DRIFT_AZURE_TENANT_ID }}
           VAR_SUB:      ${{ vars.DRIFT_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT:   ${{ vars.DRIFT_AZURE_CLIENT_ID }}
-          VAR_LOCATION: ${{ vars.DRIFT_AZURE_LOCATION }}
+          VAR_REGION:   ${{ vars.DRIFT_AZURE_REGION }}
           EVENT:        ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -172,7 +172,7 @@ jobs:
           AZURE_TENANT_ID="${IN_TENANT:-$VAR_TENANT}"
           AZURE_SUBSCRIPTION_ID="${IN_SUB:-$VAR_SUB}"
           AZURE_CLIENT_ID="${IN_CLIENT:-$VAR_CLIENT}"
-          LOCATION="${IN_LOCATION:-$VAR_LOCATION}"
+          REGION="${IN_REGION:-$VAR_REGION}"
 
           # A scheduled run on a repo where automated drift detection was
           # never set up (NO DRIFT_AZURE_* variable configured at all) is a
@@ -181,7 +181,7 @@ jobs:
           # notice. Anything PARTIALLY configured still fails loudly below:
           # that is a misconfiguration, and silence would hide it.
           if [[ "$EVENT" == "schedule" && -z "$APP_NAMES" && -z "$AZURE_TENANT_ID" \
-                && -z "$AZURE_SUBSCRIPTION_ID" && -z "$AZURE_CLIENT_ID" && -z "$LOCATION" ]]; then
+                && -z "$AZURE_SUBSCRIPTION_ID" && -z "$AZURE_CLIENT_ID" && -z "$REGION" ]]; then
             echo "Automated drift detection is not configured — skipping the scheduled sweep."
             {
               echo "## Drift detection — skipped"
@@ -203,9 +203,9 @@ jobs:
           [[ -z "$AZURE_TENANT_ID"      ]] && MISSING+=(azure_tenant_id)
           [[ -z "$AZURE_SUBSCRIPTION_ID" ]] && MISSING+=(azure_subscription_id)
           [[ -z "$AZURE_CLIENT_ID"      ]] && MISSING+=(azure_client_id)
-          [[ -z "$LOCATION"             ]] && MISSING+=(location)
+          [[ -z "$REGION"               ]] && MISSING+=(azure_region)
           if [[ ${#MISSING[@]} -gt 0 ]]; then
-            echo "::error::Missing required parameters: ${MISSING[*]} (on schedule runs these come from repository variables DRIFT_AZURE_APP_NAMES / DRIFT_AZURE_TENANT_ID / DRIFT_AZURE_SUBSCRIPTION_ID / DRIFT_AZURE_CLIENT_ID / DRIFT_AZURE_LOCATION)"
+            echo "::error::Missing required parameters: ${MISSING[*]} (on schedule runs these come from repository variables DRIFT_AZURE_APP_NAMES / DRIFT_AZURE_TENANT_ID / DRIFT_AZURE_SUBSCRIPTION_ID / DRIFT_AZURE_CLIENT_ID / DRIFT_AZURE_REGION)"
             exit 1
           fi
 
@@ -252,7 +252,7 @@ jobs:
             echo "azure_tenant_id=$AZURE_TENANT_ID"
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
-            echo "location=$LOCATION"
+            echo "azure_region=$REGION"
           } >> "$GITHUB_OUTPUT"
 
       - name: Summary
@@ -260,7 +260,7 @@ jobs:
         env:
           APPS: ${{ steps.params.outputs.apps }}
           ENVS: ${{ steps.params.outputs.environments }}
-          LOC:  ${{ steps.params.outputs.location }}
+          LOC:  ${{ steps.params.outputs.azure_region }}
         run: |
           {
             echo "## Drift detection — sweep parameters"
@@ -270,7 +270,7 @@ jobs:
             echo "| Trigger      | \`${{ github.event_name }}\` |"
             echo "| Applications | \`$APPS\` |"
             echo "| Environments | \`$ENVS\` |"
-            echo "| Location     | \`$LOC\` |"
+            echo "| Region       | \`$LOC\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
@@ -345,7 +345,7 @@ jobs:
           SUBSCRIPTION_ID:   ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
           STORAGE_ACCOUNT:   ${{ steps.names.outputs.storage_account }}
           RESOURCE_GROUP:    ${{ steps.names.outputs.resource_group }}
-          LOCATION:          ${{ needs.resolve-inputs.outputs.location }}
+          REGION:            ${{ needs.resolve-inputs.outputs.azure_region }}
           REGISTRY:          ${{ vars.CONTAINER_REGISTRY_URL }}
         run: |
           # GitHub invokes `run:` steps as `bash --noprofile --norc -e -o
@@ -479,7 +479,7 @@ jobs:
             # the provisioner relies on for reconcile runs.
             printf 'app_name               = "%s"\n' "$APP_NAME"        >  terraform.tfvars
             printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID" >> terraform.tfvars
-            printf 'location               = "%s"\n' "$LOCATION"        >> terraform.tfvars
+            printf 'location               = "%s"\n' "$REGION"          >> terraform.tfvars
             printf 'container_image        = "%s"\n' "mcr.microsoft.com/appsvc/staticsite:latest" >> terraform.tfvars
             printf 'container_registry_url = "%s"\n' "${REGISTRY:-}"    >> terraform.tfvars
 

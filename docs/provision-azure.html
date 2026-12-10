@@ -266,12 +266,12 @@
         </div>
 
         <div>
-          <label for="azure_location">Azure region <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_location" name="azure_location"
+          <label for="azure_region">Azure region <span class="hint" style="display:inline;">(optional override)</span></label>
+          <input type="text" id="azure_region" name="azure_region"
                  placeholder="westeurope"
                  pattern="^[a-z][a-z0-9]+$" />
-          <span class="hint">Region for all resources and the state storage account. Empty ⇒ <code>PROVISION_AZURE_LOCATION</code>.</span>
-          <div class="field-error" data-for="azure_location">Lowercase letters and digits, e.g. <code>westeurope</code>.</div>
+          <span class="hint">Region for all resources and the state storage account. Empty ⇒ <code>PROVISION_AZURE_REGION</code>.</span>
+          <div class="field-error" data-for="azure_region">Lowercase letters and digits, e.g. <code>westeurope</code>.</div>
         </div>
 
       </div>
@@ -436,7 +436,7 @@
     // while an empty string would defeat that fallback.
     if (document.getElementById('override_cloud_params').checked) {
       ['azure_tenant_id', 'azure_subscription_id', 'azure_client_id',
-       'azure_location'].forEach(id => {
+       'azure_region'].forEach(id => {
         if (v(id)) payload.client_payload[id] = v(id);
       });
     }
