@@ -787,9 +787,9 @@ jobs:
   #
   #    The workflow can be re-invoked any number of times — typically once per
   #    environment as it is rolled out. On re-runs the repo already exists and
-  #    creation is skipped, but environment configuration and OIDC trust
-  #    registration still run (they're idempotent). The bootstrap issue, CI
-  #    observation and final comment are only emitted on first creation.
+  #    creation is skipped, but environment configuration and workload
+  #    identity binding still run (they're idempotent). The bootstrap issue,
+  #    CI observation and final comment are only emitted on first creation.
   #
   #    Requires a PAT with `repo` + `workflow` + `admin:repo_hook` scopes (or a
   #    GitHub App installation token) exposed as the `GH_PAT` repository secret.
