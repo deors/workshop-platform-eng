@@ -118,9 +118,11 @@ jobs:
             exit 1
           fi
 
-          echo "azure_tenant_id=$AZURE_TENANT_ID" >> "$GITHUB_OUTPUT"
-          echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID" >> "$GITHUB_OUTPUT"
-          echo "azure_client_id=$AZURE_CLIENT_ID" >> "$GITHUB_OUTPUT"
+          {
+            echo "azure_tenant_id=$AZURE_TENANT_ID"
+            echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
+            echo "azure_client_id=$AZURE_CLIENT_ID"
+          } >> "$GITHUB_OUTPUT"
       - name: Azure login (OIDC)
         uses: azure/login@v3
         with:

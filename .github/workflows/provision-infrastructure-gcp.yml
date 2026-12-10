@@ -263,24 +263,26 @@ jobs:
           # NOT masked here because GitHub Actions blanks masked values when
           # they flow through job outputs to downstream jobs.
 
-          echo "app_name=$APP_NAME"                             >> "$GITHUB_OUTPUT"
-          echo "environment=$ENVIRONMENT"                       >> "$GITHUB_OUTPUT"
-          echo "gcp_project_id=$GCP_PROJECT_ID"                 >> "$GITHUB_OUTPUT"
-          echo "gcp_region=$GCP_REGION"                         >> "$GITHUB_OUTPUT"
-          echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER" >> "$GITHUB_OUTPUT"
-          echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"       >> "$GITHUB_OUTPUT"
-          echo "gcp_registry_secret_id=$GCP_REGISTRY_SECRET_ID" >> "$GITHUB_OUTPUT"
-          echo "main_domain=$MAIN_DOMAIN"                       >> "$GITHUB_OUTPUT"
-          echo "infra_template_repo=$INFRA_TEMPLATE_REPO"       >> "$GITHUB_OUTPUT"
-          echo "infra_template_ref=$INFRA_TEMPLATE_REF"         >> "$GITHUB_OUTPUT"
-          echo "app_template_repo=$APP_TEMPLATE_REPO"           >> "$GITHUB_OUTPUT"
-          echo "app_template_ref=$APP_TEMPLATE_REF"             >> "$GITHUB_OUTPUT"
-          echo "with_app_repo=$WITH_APP_REPO"                   >> "$GITHUB_OUTPUT"
-          echo "container_image=$CONTAINER_IMAGE"               >> "$GITHUB_OUTPUT"
-          echo "container_registry_url=$CONTAINER_REGISTRY_URL" >> "$GITHUB_OUTPUT"
-          echo "ci_workflow_file=$CI_WORKFLOW_FILE"             >> "$GITHUB_OUTPUT"
-          echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"     >> "$GITHUB_OUTPUT"
-          echo "app_repo_full=${OWNER}/${APP_NAME}"             >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "environment=$ENVIRONMENT"
+            echo "gcp_project_id=$GCP_PROJECT_ID"
+            echo "gcp_region=$GCP_REGION"
+            echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER"
+            echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"
+            echo "gcp_registry_secret_id=$GCP_REGISTRY_SECRET_ID"
+            echo "main_domain=$MAIN_DOMAIN"
+            echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
+            echo "infra_template_ref=$INFRA_TEMPLATE_REF"
+            echo "app_template_repo=$APP_TEMPLATE_REPO"
+            echo "app_template_ref=$APP_TEMPLATE_REF"
+            echo "with_app_repo=$WITH_APP_REPO"
+            echo "container_image=$CONTAINER_IMAGE"
+            echo "container_registry_url=$CONTAINER_REGISTRY_URL"
+            echo "ci_workflow_file=$CI_WORKFLOW_FILE"
+            echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
+            echo "app_repo_full=${OWNER}/${APP_NAME}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Derive tfstate resource names
         id: tfstate_names
@@ -311,7 +313,7 @@ jobs:
         env:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           ENVIRONMENT:    ${{ steps.params.outputs.environment }}
-          REGION:         ${{ steps.params.outputs.gcp_region }}
+          GCP_REGION:     ${{ steps.params.outputs.gcp_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           TRIGGER:        ${{ github.event_name }}
@@ -325,7 +327,7 @@ jobs:
           | Trigger          | \`$TRIGGER\`        |
           | App name         | \`$APP_NAME\`       |
           | Environment      | \`$ENVIRONMENT\`    |
-          | Region           | \`$REGION\`         |
+          | Region           | \`$GCP_REGION\`     |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
@@ -650,8 +652,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/infra-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
@@ -995,8 +999,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/app-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 13. Comment on the infra repo issue with the full infrastructure summary:

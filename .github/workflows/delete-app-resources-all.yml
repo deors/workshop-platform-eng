@@ -130,12 +130,14 @@ jobs:
             exit 1
           fi
 
-          echo "app_name=$APP_NAME"                       >> "$GITHUB_OUTPUT"
-          echo "delete_tfstate=$DELETE_TFSTATE"           >> "$GITHUB_OUTPUT"
-          echo "wait_for_completion=$WAIT_FOR_COMPLETION" >> "$GITHUB_OUTPUT"
-          echo "azure_tenant_id=$AZURE_TENANT_ID"         >> "$GITHUB_OUTPUT"
-          echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID" >> "$GITHUB_OUTPUT"
-          echo "azure_client_id=$AZURE_CLIENT_ID"         >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "delete_tfstate=$DELETE_TFSTATE"
+            echo "wait_for_completion=$WAIT_FOR_COMPLETION"
+            echo "azure_tenant_id=$AZURE_TENANT_ID"
+            echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
+            echo "azure_client_id=$AZURE_CLIENT_ID"
+          } >> "$GITHUB_OUTPUT"
 
   # One environment at a time (max-parallel: 1). Serialising is not just
   # tidiness: the environments share the platform App Registration whose

@@ -114,10 +114,12 @@ jobs:
             exit 1
           fi
 
-          echo "app_name=$APP_NAME"             >> "$GITHUB_OUTPUT"
-          echo "delete_tfstate=$DELETE_TFSTATE" >> "$GITHUB_OUTPUT"
-          echo "aws_region=$AWS_REGION"         >> "$GITHUB_OUTPUT"
-          echo "aws_role_arn=$AWS_ROLE_ARN"     >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "delete_tfstate=$DELETE_TFSTATE"
+            echo "aws_region=$AWS_REGION"
+            echo "aws_role_arn=$AWS_ROLE_ARN"
+          } >> "$GITHUB_OUTPUT"
 
   # One environment at a time (max-parallel: 1). Serialising is not just
   # tidiness: the environments share an IAM role whose trust policy is edited

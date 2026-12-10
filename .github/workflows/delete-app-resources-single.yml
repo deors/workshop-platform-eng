@@ -189,14 +189,16 @@ jobs:
           RG_NAME="rg-${APP_NAME}-${ENVIRONMENT}"
           APP_REPO_FULL="${GITHUB_REPOSITORY_OWNER}/${APP_NAME}"
 
-          echo "app_name=$APP_NAME" >> "$GITHUB_OUTPUT"
-          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
-          echo "wait_for_completion=$WAIT_FOR_COMPLETION" >> "$GITHUB_OUTPUT"
-          echo "resource_group_name=$RG_NAME" >> "$GITHUB_OUTPUT"
-          echo "app_repo_full=$APP_REPO_FULL" >> "$GITHUB_OUTPUT"
-          echo "azure_tenant_id=$AZURE_TENANT_ID" >> "$GITHUB_OUTPUT"
-          echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID" >> "$GITHUB_OUTPUT"
-          echo "azure_client_id=$AZURE_CLIENT_ID" >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "environment=$ENVIRONMENT"
+            echo "wait_for_completion=$WAIT_FOR_COMPLETION"
+            echo "resource_group_name=$RG_NAME"
+            echo "app_repo_full=$APP_REPO_FULL"
+            echo "azure_tenant_id=$AZURE_TENANT_ID"
+            echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
+            echo "azure_client_id=$AZURE_CLIENT_ID"
+          } >> "$GITHUB_OUTPUT"
 
   delete-rg:
     name: Delete Azure resource group
