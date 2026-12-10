@@ -1107,7 +1107,7 @@ jobs:
             CLOSING="Infrastructure provisioned and verified. The infra repo is the canonical source of truth — any changes committed there will be applied on the next provision run."
           else
             HEADING="Reconcile run summary"
-            CLOSING="Infrastructure reconciled against the current canonical contents of the infra repo. Resources were adjusted as needed; the application image deployed by the app repo's CI/CD is preserved across reconcile runs."
+            CLOSING="Infrastructure reconciled against the current canonical contents of the infra repo. Resources were adjusted as needed; the deployed application is preserved across reconcile runs."
           fi
 
           {
