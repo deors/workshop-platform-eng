@@ -231,11 +231,28 @@ jobs:
             *) echo "::error::environment must be one of dev, staging, prod, all (got '${ENVIRONMENT}')"; exit 1 ;;
           esac
 
-          # Note: azure_tenant_id, azure_subscription_id, azure_client_id are GUIDs that
-          # identify Azure resources/principals. They are not secrets in an OIDC flow
-          # (security comes from the federated credential subject claim). They are
-          # NOT masked here because GitHub Actions blanks masked values when they
-          # flow through job outputs to downstream jobs.
+          # The subscription ID is truncated below to name the tfstate storage
+          # account. A malformed ID would silently yield a wrong account rather
+          # than an error, so all three identifiers are validated up front.
+          GUID_RE='^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$'
+          if ! [[ "$AZURE_TENANT_ID" =~ $GUID_RE ]]; then
+            echo "::error::azure_tenant_id must be a GUID, e.g. 00000000-0000-0000-0000-000000000000"
+            exit 1
+          fi
+          if ! [[ "$AZURE_SUBSCRIPTION_ID" =~ $GUID_RE ]]; then
+            echo "::error::azure_subscription_id must be a GUID, e.g. 00000000-0000-0000-0000-000000000000"
+            exit 1
+          fi
+          if ! [[ "$AZURE_CLIENT_ID" =~ $GUID_RE ]]; then
+            echo "::error::azure_client_id must be a GUID, e.g. 00000000-0000-0000-0000-000000000000"
+            exit 1
+          fi
+
+          # Note: azure_tenant_id, azure_subscription_id and azure_client_id
+          # identify Azure resources and principals. They are not secrets in an
+          # OIDC flow (security comes from the federated credential subject
+          # claim). They are NOT masked here because GitHub Actions blanks
+          # masked values when they flow through job outputs to downstream jobs.
 
           {
             echo "app_name=$APP_NAME"
