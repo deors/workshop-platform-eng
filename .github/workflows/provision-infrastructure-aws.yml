@@ -489,6 +489,10 @@ jobs:
           fi
 
           echo "Creating ${REPO_FULL} from template ${TEMPLATE}…"
+          # Public repo: the infrastructure code holds no secrets. Switch to
+          # `private=true` if your context requires it — every checkout of
+          # this repo uses GH_PAT, so nothing else in the run depends on its
+          # visibility.
           gh api -X POST "repos/${TEMPLATE}/generate" \
             -f "owner=${OWNER}" \
             -f "name=${APP_NAME}-infra" \
