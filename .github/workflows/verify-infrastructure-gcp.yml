@@ -223,16 +223,18 @@ jobs:
           # identifiers, not secrets in an OIDC flow; they are NOT masked
           # because GitHub blanks masked values when they pass through step
           # outputs.
-          echo "app_name=$APP_NAME"                               >> "$GITHUB_OUTPUT"
-          echo "environment=$ENVIRONMENT"                         >> "$GITHUB_OUTPUT"
-          echo "gcp_project_id=$GCP_PROJECT_ID"                   >> "$GITHUB_OUTPUT"
-          echo "gcp_region=$GCP_REGION"                           >> "$GITHUB_OUTPUT"
-          echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER" >> "$GITHUB_OUTPUT"
-          echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"         >> "$GITHUB_OUTPUT"
-          echo "main_domain=$MAIN_DOMAIN"                         >> "$GITHUB_OUTPUT"
-          echo "infra_repo=$INFRA_REPO"                           >> "$GITHUB_OUTPUT"
-          echo "verify_script=$VERIFY_SCRIPT"                     >> "$GITHUB_OUTPUT"
-          echo "plan_artifact=${IN_PLAN_ARTIFACT:-}"              >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "environment=$ENVIRONMENT"
+            echo "gcp_project_id=$GCP_PROJECT_ID"
+            echo "gcp_region=$GCP_REGION"
+            echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER"
+            echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"
+            echo "main_domain=$MAIN_DOMAIN"
+            echo "infra_repo=$INFRA_REPO"
+            echo "verify_script=$VERIFY_SCRIPT"
+            echo "plan_artifact=${IN_PLAN_ARTIFACT:-}"
+          } >> "$GITHUB_OUTPUT"
 
 
       # Check out the provisioned infrastructure repo so we can run ITS

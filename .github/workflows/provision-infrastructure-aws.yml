@@ -252,23 +252,25 @@ jobs:
           # GitHub Actions blanks masked values when they flow through job
           # outputs to downstream jobs.
 
-          echo "app_name=$APP_NAME"                             >> "$GITHUB_OUTPUT"
-          echo "environment=$ENVIRONMENT"                       >> "$GITHUB_OUTPUT"
-          echo "aws_region=$AWS_REGION"                         >> "$GITHUB_OUTPUT"
-          echo "aws_role_arn=$AWS_ROLE_ARN"                     >> "$GITHUB_OUTPUT"
-          echo "aws_account_id=$AWS_ACCOUNT_ID"                 >> "$GITHUB_OUTPUT"
-          echo "aws_registry_secret_arn=$AWS_REGISTRY_SECRET_ARN" >> "$GITHUB_OUTPUT"
-          echo "main_domain=$MAIN_DOMAIN"                       >> "$GITHUB_OUTPUT"
-          echo "infra_template_repo=$INFRA_TEMPLATE_REPO"       >> "$GITHUB_OUTPUT"
-          echo "infra_template_ref=$INFRA_TEMPLATE_REF"         >> "$GITHUB_OUTPUT"
-          echo "app_template_repo=$APP_TEMPLATE_REPO"           >> "$GITHUB_OUTPUT"
-          echo "app_template_ref=$APP_TEMPLATE_REF"             >> "$GITHUB_OUTPUT"
-          echo "with_app_repo=$WITH_APP_REPO"                   >> "$GITHUB_OUTPUT"
-          echo "container_image=$CONTAINER_IMAGE"               >> "$GITHUB_OUTPUT"
-          echo "container_registry_url=$CONTAINER_REGISTRY_URL" >> "$GITHUB_OUTPUT"
-          echo "ci_workflow_file=$CI_WORKFLOW_FILE"             >> "$GITHUB_OUTPUT"
-          echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"     >> "$GITHUB_OUTPUT"
-          echo "app_repo_full=${OWNER}/${APP_NAME}"             >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "environment=$ENVIRONMENT"
+            echo "aws_region=$AWS_REGION"
+            echo "aws_role_arn=$AWS_ROLE_ARN"
+            echo "aws_account_id=$AWS_ACCOUNT_ID"
+            echo "aws_registry_secret_arn=$AWS_REGISTRY_SECRET_ARN"
+            echo "main_domain=$MAIN_DOMAIN"
+            echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
+            echo "infra_template_ref=$INFRA_TEMPLATE_REF"
+            echo "app_template_repo=$APP_TEMPLATE_REPO"
+            echo "app_template_ref=$APP_TEMPLATE_REF"
+            echo "with_app_repo=$WITH_APP_REPO"
+            echo "container_image=$CONTAINER_IMAGE"
+            echo "container_registry_url=$CONTAINER_REGISTRY_URL"
+            echo "ci_workflow_file=$CI_WORKFLOW_FILE"
+            echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
+            echo "app_repo_full=${OWNER}/${APP_NAME}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Derive tfstate resource names
         id: tfstate_names
@@ -296,7 +298,7 @@ jobs:
         env:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           ENVIRONMENT:    ${{ steps.params.outputs.environment }}
-          REGION:         ${{ steps.params.outputs.aws_region }}
+          AWS_REGION:     ${{ steps.params.outputs.aws_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           TRIGGER:        ${{ github.event_name }}
@@ -310,7 +312,7 @@ jobs:
           | Trigger          | \`$TRIGGER\`        |
           | App name         | \`$APP_NAME\`       |
           | Environment      | \`$ENVIRONMENT\`    |
-          | Region           | \`$REGION\`         |
+          | Region           | \`$AWS_REGION\`     |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
@@ -631,8 +633,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/infra-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
@@ -1258,8 +1262,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/app-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 13. Comment on the infra repo issue with the full infrastructure summary:
@@ -1423,7 +1429,7 @@ jobs:
           REPO_FULL:  ${{ needs.create-app-repo.outputs.repo_full }}
           ENV:        ${{ matrix.environment }}
           APP_NAME:   ${{ needs.resolve-inputs.outputs.app_name }}
-          REGION:     ${{ needs.resolve-inputs.outputs.aws_region }}
+          AWS_REGION: ${{ needs.resolve-inputs.outputs.aws_region }}
           ROLE_ARN:   ${{ needs.resolve-inputs.outputs.aws_role_arn }}
           DOMAIN:     ${{ needs.resolve-inputs.outputs.main_domain }}
         run: |
@@ -1440,7 +1446,7 @@ jobs:
             fi
           }
 
-          set_var AWS_REGION      "$REGION"
+          set_var AWS_REGION      "$AWS_REGION"
           set_var AWS_ROLE_ARN    "$ROLE_ARN"
           set_var AWS_ECS_CLUSTER "${APP_NAME}-${ENV}"
           set_var AWS_ECS_SERVICE "${APP_NAME}-${ENV}"

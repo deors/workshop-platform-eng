@@ -231,22 +231,24 @@ jobs:
           # NOT masked here because GitHub Actions blanks masked values when they
           # flow through job outputs to downstream jobs.
 
-          echo "app_name=$APP_NAME"                             >> "$GITHUB_OUTPUT"
-          echo "environment=$ENVIRONMENT"                       >> "$GITHUB_OUTPUT"
-          echo "azure_tenant_id=$AZURE_TENANT_ID"               >> "$GITHUB_OUTPUT"
-          echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"   >> "$GITHUB_OUTPUT"
-          echo "azure_client_id=$AZURE_CLIENT_ID"               >> "$GITHUB_OUTPUT"
-          echo "azure_region=$AZURE_REGION"                     >> "$GITHUB_OUTPUT"
-          echo "infra_template_repo=$INFRA_TEMPLATE_REPO"       >> "$GITHUB_OUTPUT"
-          echo "infra_template_ref=$INFRA_TEMPLATE_REF"         >> "$GITHUB_OUTPUT"
-          echo "app_template_repo=$APP_TEMPLATE_REPO"           >> "$GITHUB_OUTPUT"
-          echo "app_template_ref=$APP_TEMPLATE_REF"             >> "$GITHUB_OUTPUT"
-          echo "with_app_repo=$WITH_APP_REPO"                   >> "$GITHUB_OUTPUT"
-          echo "container_image=$CONTAINER_IMAGE"               >> "$GITHUB_OUTPUT"
-          echo "container_registry_url=$CONTAINER_REGISTRY_URL" >> "$GITHUB_OUTPUT"
-          echo "ci_workflow_file=$CI_WORKFLOW_FILE"             >> "$GITHUB_OUTPUT"
-          echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"     >> "$GITHUB_OUTPUT"
-          echo "app_repo_full=${OWNER}/${APP_NAME}"             >> "$GITHUB_OUTPUT"
+          {
+            echo "app_name=$APP_NAME"
+            echo "environment=$ENVIRONMENT"
+            echo "azure_tenant_id=$AZURE_TENANT_ID"
+            echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
+            echo "azure_client_id=$AZURE_CLIENT_ID"
+            echo "azure_region=$AZURE_REGION"
+            echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
+            echo "infra_template_ref=$INFRA_TEMPLATE_REF"
+            echo "app_template_repo=$APP_TEMPLATE_REPO"
+            echo "app_template_ref=$APP_TEMPLATE_REF"
+            echo "with_app_repo=$WITH_APP_REPO"
+            echo "container_image=$CONTAINER_IMAGE"
+            echo "container_registry_url=$CONTAINER_REGISTRY_URL"
+            echo "ci_workflow_file=$CI_WORKFLOW_FILE"
+            echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
+            echo "app_repo_full=${OWNER}/${APP_NAME}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Derive tfstate resource names
         id: tfstate_names
@@ -257,8 +259,10 @@ jobs:
           # Must match the formula in scripts/bootstrap-tfstate-azure.sh exactly
           APP_SHORT=$(echo "$APP_NAME"              | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-12)
           SUB_SHORT=$(echo "$AZURE_SUBSCRIPTION_ID" | tr -d '-'                              | cut -c1-8)
-          echo "storage_account=sttf${APP_SHORT}${SUB_SHORT}" >> "$GITHUB_OUTPUT"
-          echo "resource_group=rg-${APP_NAME}-tfstate"        >> "$GITHUB_OUTPUT"
+          {
+            echo "storage_account=sttf${APP_SHORT}${SUB_SHORT}"
+            echo "resource_group=rg-${APP_NAME}-tfstate"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build environment matrix
         id: matrix
@@ -275,7 +279,7 @@ jobs:
         env:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           ENVIRONMENT:    ${{ steps.params.outputs.environment }}
-          REGION:         ${{ steps.params.outputs.azure_region }}
+          AZURE_REGION:   ${{ steps.params.outputs.azure_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           TRIGGER:        ${{ github.event_name }}
@@ -289,7 +293,7 @@ jobs:
           | Trigger          | \`$TRIGGER\`        |
           | App name         | \`$APP_NAME\`       |
           | Environment      | \`$ENVIRONMENT\`    |
-          | Region           | \`$REGION\`         |
+          | Region           | \`$AZURE_REGION\`   |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
@@ -611,8 +615,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/infra-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
@@ -751,14 +757,14 @@ jobs:
         env:
           APP_NAME:               ${{ needs.resolve-inputs.outputs.app_name }}
           SUBSCRIPTION_ID:        ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
-          REGION:                 ${{ needs.resolve-inputs.outputs.azure_region }}
+          AZURE_REGION:           ${{ needs.resolve-inputs.outputs.azure_region }}
           CONTAINER_IMAGE:        ${{ needs.resolve-inputs.outputs.container_image }}
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
         run: |
           # Write tfvars using printf to avoid shell interpolation of HCL syntax.
-          printf 'app_name               = "%s"\n' "$APP_NAME"               > terraform.tfvars
+          printf 'app_name               = "%s"\n' "$APP_NAME"                > terraform.tfvars
           printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID"        >> terraform.tfvars
-          printf 'location               = "%s"\n' "$REGION"                 >> terraform.tfvars
+          printf 'azure_region           = "%s"\n' "$AZURE_REGION"           >> terraform.tfvars
           printf 'container_image        = "%s"\n' "$CONTAINER_IMAGE"        >> terraform.tfvars
           printf 'container_registry_url = "%s"\n' "$CONTAINER_REGISTRY_URL" >> terraform.tfvars
 
@@ -877,15 +883,15 @@ jobs:
         env:
           APP_NAME:               ${{ needs.resolve-inputs.outputs.app_name }}
           SUBSCRIPTION_ID:        ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
-          REGION:                 ${{ needs.resolve-inputs.outputs.azure_region }}
+          AZURE_REGION:           ${{ needs.resolve-inputs.outputs.azure_region }}
           CONTAINER_IMAGE:        ${{ needs.resolve-inputs.outputs.container_image }}
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
         run: |
-          # Must match the plan job's tfvars exactly — a `location` that differs
+          # Must match the plan job's tfvars exactly — a `region` that differs
           # between plan and apply would move every resource to another region.
-          printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID"        >  terraform.tfvars
+          printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID"         > terraform.tfvars
           printf 'app_name               = "%s"\n' "$APP_NAME"               >> terraform.tfvars
-          printf 'location               = "%s"\n' "$REGION"                 >> terraform.tfvars
+          printf 'azure_region           = "%s"\n' "$AZURE_REGION"           >> terraform.tfvars
           printf 'container_image        = "%s"\n' "$CONTAINER_IMAGE"        >> terraform.tfvars
           printf 'container_registry_url = "%s"\n' "$CONTAINER_REGISTRY_URL" >> terraform.tfvars
 
@@ -1217,7 +1223,7 @@ jobs:
         env:
           ENVIRONMENTS_JSON: ${{ needs.resolve-inputs.outputs.environments }}
           APP_NAME:          ${{ needs.resolve-inputs.outputs.app_name }}
-          REGION:            ${{ needs.resolve-inputs.outputs.azure_region }}
+          AZURE_REGION:      ${{ needs.resolve-inputs.outputs.azure_region }}
           APP_TEMPLATE:      ${{ needs.resolve-inputs.outputs.app_template_repo }}
           APP_REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
           REPO_EXISTED:      ${{ needs.create-app-repo.outputs.repo_existed }}
@@ -1243,7 +1249,7 @@ jobs:
             echo
             echo "${APP_REPO_LINE}"
             echo
-            echo "Cloud: Azure · Region: \`${REGION}\`"
+            echo "Cloud: Azure · Region: \`${AZURE_REGION}\`"
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo
@@ -1265,8 +1271,10 @@ jobs:
             --title "$TITLE" \
             --body-file /tmp/app-issue-body.md)
           NUMBER="${URL##*/}"
-          echo "url=$URL"        >> "$GITHUB_OUTPUT"
-          echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
+          {
+            echo "url=$URL"
+            echo "number=$NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 13. Comment on the infra repo issue with the full infrastructure summary:
@@ -1337,7 +1345,7 @@ jobs:
           INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
           INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
           INFRA_ISSUE_NUMBER: ${{ needs.create-infra-issue.outputs.infra_issue_number }}
-          REGION:             ${{ needs.resolve-inputs.outputs.azure_region }}
+          AZURE_REGION:       ${{ needs.resolve-inputs.outputs.azure_region }}
           PROVISION_URL:      ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
@@ -1393,7 +1401,7 @@ jobs:
             echo "| Stage | Result |"
             echo "|---|---|"
             echo "| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
-            echo "| Cloud / region | Azure · \`${REGION}\` |"
+            echo "| Cloud / region | Azure · \`${AZURE_REGION}\` |"
             echo "| Resources changed | + ${TOTAL_ADD} · ~ ${TOTAL_CHANGE} · - ${TOTAL_DESTROY} |"
             echo "| Verification tests | passed ${TOTAL_PASS} · failed ${TOTAL_FAIL} |"
             echo
@@ -1426,14 +1434,15 @@ jobs:
     steps:
       - name: Create environment and set variables
         env:
-          GH_TOKEN:  ${{ secrets.GH_PAT }}
-          REPO_FULL: ${{ needs.create-app-repo.outputs.repo_full }}
-          ENV:       ${{ matrix.environment }}
-          APP_NAME:  ${{ needs.resolve-inputs.outputs.app_name }}
-          TID:       ${{ needs.resolve-inputs.outputs.azure_tenant_id }}
-          SUB:       ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
-          CID:       ${{ needs.resolve-inputs.outputs.azure_client_id }}
-          REGISTRY:  ${{ needs.resolve-inputs.outputs.container_registry_url }}
+          GH_TOKEN:     ${{ secrets.GH_PAT }}
+          REPO_FULL:    ${{ needs.create-app-repo.outputs.repo_full }}
+          ENV:          ${{ matrix.environment }}
+          APP_NAME:     ${{ needs.resolve-inputs.outputs.app_name }}
+          AZURE_REGION: ${{ needs.resolve-inputs.outputs.azure_region }}
+          TID:          ${{ needs.resolve-inputs.outputs.azure_tenant_id }}
+          SUB:          ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
+          CID:          ${{ needs.resolve-inputs.outputs.azure_client_id }}
+          REGISTRY:     ${{ needs.resolve-inputs.outputs.container_registry_url }}
         run: |
           # 1. Create the environment (PUT is idempotent — 200 if it already exists).
           gh api -X PUT "repos/${REPO_FULL}/environments/${ENV}" --silent
@@ -1451,8 +1460,8 @@ jobs:
           set_var AZURE_TENANT_ID       "$TID"
           set_var AZURE_SUBSCRIPTION_ID "$SUB"
           set_var AZURE_CLIENT_ID       "$CID"
-          set_var AZURE_RESOURCE_GROUP  "rg-${APP_NAME}-${ENV}"
-          set_var AZURE_WEBAPP_NAME     "app-${APP_NAME}-${ENV}"
+          set_var AZURE_RESOURCE_GROUP  "rg-${APP_NAME}-${ENV}-${AZURE_REGION}"
+          set_var AZURE_WEBAPP_NAME     "app-${APP_NAME}-${ENV}-${AZURE_REGION}"
 
           # The app repo's deploy router (deploy.yml) picks its cloud-specific
           # reusable workflow from this environment-scoped variable, so each
@@ -1460,7 +1469,7 @@ jobs:
           # Azure for exactly the environments in its matrix, so it stamps
           # those — and only those — as azure. A reconcile run by another
           # cloud's workflow re-stamps the environments it owns.
-          set_var DEPLOY_TARGET_CLOUD   "azure"
+          set_var DEPLOY_TARGET_CLOUD "azure"
 
           echo "Environment '${ENV}' configured on ${REPO_FULL}"
 

@@ -101,10 +101,10 @@ if az group show --name "$RESOURCE_GROUP_NAME" --output none 2>/dev/null; then
 else
   log "Creating resource group…"
   az group create \
-    --name     "$RESOURCE_GROUP_NAME" \
-    --location "$AZURE_REGION" \
-    --tags     "managed-by=bootstrap-tfstate" "platform=platform-engineering" \
-    --output none
+    --name      "$RESOURCE_GROUP_NAME" \
+    --location  "$AZURE_REGION" \
+    --tags      "managed-by=bootstrap-tfstate" "platform=platform-engineering" \
+    --output    none
   ok "Resource group created"
 fi
 
@@ -112,9 +112,9 @@ fi
 
 log "Checking storage account '$STORAGE_ACCOUNT_NAME'…"
 if az storage account show \
-     --name                "$STORAGE_ACCOUNT_NAME" \
-     --resource-group      "$RESOURCE_GROUP_NAME" \
-     --output none 2>/dev/null; then
+     --name           "$STORAGE_ACCOUNT_NAME" \
+     --resource-group "$RESOURCE_GROUP_NAME" \
+     --output         none 2>/dev/null; then
   skip "Storage account already exists — enforcing security settings"
   ACCOUNT_EXISTS=true
 else
@@ -137,17 +137,17 @@ if [[ "$ACCOUNT_EXISTS" == false ]]; then
   # its bucket policy, matching the ALB listener policy; raise this to match
   # once Azure Storage supports it.
   az storage account create \
-    --name                "$STORAGE_ACCOUNT_NAME" \
-    --resource-group      "$RESOURCE_GROUP_NAME" \
-    --location            "$AZURE_REGION" \
-    --sku                 Standard_LRS \
-    --kind                StorageV2 \
-    --access-tier         Hot \
-    --min-tls-version     TLS1_2 \
-    --https-only          true \
-    --allow-blob-public-access false \
-    --allow-shared-key-access  false \
-    --tags                "managed-by=bootstrap-tfstate" "platform=platform-engineering" \
+    --name                      "$STORAGE_ACCOUNT_NAME" \
+    --resource-group            "$RESOURCE_GROUP_NAME" \
+    --location                  "$AZURE_REGION" \
+    --sku                       Standard_LRS \
+    --kind                      StorageV2 \
+    --access-tier               Hot \
+    --min-tls-version           TLS1_2 \
+    --https-only                true \
+    --allow-blob-public-access  false \
+    --allow-shared-key-access   false \
+    --tags                      "managed-by=bootstrap-tfstate" "platform=platform-engineering" \
     --output none
   ok "Storage account created"
 fi
@@ -155,25 +155,25 @@ fi
 # Enforce security settings idempotently (catches existing accounts created without them)
 log "Enforcing storage account security settings…"
 az storage account update \
-  --name                "$STORAGE_ACCOUNT_NAME" \
-  --resource-group      "$RESOURCE_GROUP_NAME" \
-  --min-tls-version     TLS1_2 \
-  --https-only          true \
-  --allow-blob-public-access false \
-  --allow-shared-key-access  false \
-  --default-action      Allow \
-  --output none
+  --name                      "$STORAGE_ACCOUNT_NAME" \
+  --resource-group            "$RESOURCE_GROUP_NAME" \
+  --min-tls-version           TLS1_2 \
+  --https-only                true \
+  --allow-blob-public-access  false \
+  --allow-shared-key-access   false \
+  --default-action            Allow \
+  --output                    none
 ok "Security settings enforced"
 
 # ── Blob versioning + soft-delete (state recovery) ────────────────────────────
 
 log "Configuring blob versioning and soft-delete…"
 az storage account blob-service-properties update \
-  --account-name              "$STORAGE_ACCOUNT_NAME" \
-  --resource-group            "$RESOURCE_GROUP_NAME" \
-  --enable-versioning         true \
-  --enable-delete-retention   true \
-  --delete-retention-days     30 \
+  --account-name                      "$STORAGE_ACCOUNT_NAME" \
+  --resource-group                    "$RESOURCE_GROUP_NAME" \
+  --enable-versioning                 true \
+  --enable-delete-retention           true \
+  --delete-retention-days             30 \
   --enable-container-delete-retention true \
   --container-delete-retention-days   7 \
   --output none
@@ -207,7 +207,7 @@ else
     --name         "$CONTAINER_NAME" \
     --account-name "$STORAGE_ACCOUNT_NAME" \
     --auth-mode    login \
-    --output none
+    --output       none
   ok "Container created"
 fi
 
@@ -243,11 +243,11 @@ if [[ -n "$PRINCIPAL_ID" ]]; then
     fi
     log "Assigning '${ROLE}'…"
     az role assignment create \
-      --assignee-object-id  "$PRINCIPAL_ID" \
+      --assignee-object-id      "$PRINCIPAL_ID" \
       --assignee-principal-type "$PRINCIPAL_TYPE" \
-      --role     "$ROLE" \
-      --scope    "$SCOPE" \
-      --output none
+      --role                    "$ROLE" \
+      --scope                   "$SCOPE" \
+      --output                  none
     ok "Role assignment created"
   fi
 fi

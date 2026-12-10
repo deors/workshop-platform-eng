@@ -28,30 +28,30 @@ Required (flag OR env var):
                                                        reconcile runs)
 
 Optional:
-  --azure-tenant-id        <guid>        AZURE_TENANT_ID
+  --azure-tenant-id         <guid>        AZURE_TENANT_ID
                                             (falls back to the PROVISION_AZURE_TENANT_ID
                                              repository variable — the organization
                                              default; a flag always overrides it)
-  --azure-subscription-id  <guid>        AZURE_SUBSCRIPTION_ID
+  --azure-subscription-id   <guid>        AZURE_SUBSCRIPTION_ID
                                             (falls back to PROVISION_AZURE_SUBSCRIPTION_ID)
-  --azure-client-id        <guid>        AZURE_CLIENT_ID
+  --azure-client-id         <guid>        AZURE_CLIENT_ID
                                             (falls back to PROVISION_AZURE_CLIENT_ID)
-  --azure-region           <region>      AZURE_REGION
+  --azure-region            <region>      AZURE_REGION
                                             (falls back to PROVISION_AZURE_REGION)
-  --app-template-repo      <owner/name>  APP_TEMPLATE_REPO
+  --app-template-repo       <owner/name>  APP_TEMPLATE_REPO
                                             (default: empty — provisions
                                              infrastructure only, no app repo)
-  --infra-template-ref     <ref>         INFRA_TEMPLATE_REF
+  --infra-template-ref      <ref>         INFRA_TEMPLATE_REF
                                             (tag, branch or SHA pinning the infra
                                              template; default: its default branch)
-  --app-template-ref       <ref>         APP_TEMPLATE_REF
+  --app-template-ref        <ref>         APP_TEMPLATE_REF
                                             (same, for the app template)
-  --container-registry-url <url>          CONTAINER_REGISTRY_URL
+  --container-registry-url  <url>         CONTAINER_REGISTRY_URL
                                             (registry host for the image;
                                              default: ghcr.io, applied workflow-side)
-  --ci-workflow-file       <name>         CI_WORKFLOW_FILE
+  --ci-workflow-file        <name>        CI_WORKFLOW_FILE
                                             (default: ci.yml)
-  --repo                   <owner/name>   PLATFORM_REPO
+  --repo                    <owner/name>  PLATFORM_REPO
                                             (default: auto-detected from git remote)
 
 For help:
@@ -148,7 +148,7 @@ PAYLOAD=$(jq -nc \
   --arg tid        "$AZURE_TENANT_ID" \
   --arg sub        "$AZURE_SUBSCRIPTION_ID" \
   --arg cid        "$AZURE_CLIENT_ID" \
-  --arg loc        "$AZURE_REGION" \
+  --arg region     "$AZURE_REGION" \
   --arg infra_tmpl "$INFRA_TEMPLATE_REPO" \
   --arg infra_ref  "$INFRA_TEMPLATE_REF" \
   --arg app_tmpl   "$APP_TEMPLATE_REPO" \
@@ -167,7 +167,7 @@ PAYLOAD=$(jq -nc \
     + (if $tid       != "" then {azure_tenant_id:        $tid}       else {} end)
     + (if $sub       != "" then {azure_subscription_id:  $sub}       else {} end)
     + (if $cid       != "" then {azure_client_id:        $cid}       else {} end)
-    + (if $loc       != "" then {azure_region:           $loc}       else {} end)
+    + (if $region    != "" then {azure_region:           $region}    else {} end)
     + (if $infra_ref != "" then {infra_template_ref:     $infra_ref} else {} end)
     + (if $app_tmpl  != "" then {app_template_repo:      $app_tmpl}  else {} end)
     + (if $app_ref   != "" then {app_template_ref:       $app_ref}   else {} end)
