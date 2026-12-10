@@ -27,15 +27,19 @@ on:
         type: string
         required: false
       gcp_workload_identity_provider:
-        description: "Workload Identity Federation provider for OIDC login, e.g. projects/123456789/locations/global/workloadIdentityPools/github/providers/github (optional — falls back to the PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER repository variable)"
+        description: "Full resource name of the Workload Identity Federation provider for OIDC login, e.g. projects/123456789/locations/global/workloadIdentityPools/github/providers/github (optional — falls back to the PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER repository variable)"
         type: string
         required: false
       gcp_service_account:
-        description: "Service account impersonated via Workload Identity Federation, e.g. platform@my-project-123.iam.gserviceaccount.com (optional — falls back to the PROVISION_GCP_SERVICE_ACCOUNT repository variable)"
+        description: "Email of the service account impersonated via Workload Identity Federation (optional — falls back to the PROVISION_GCP_SERVICE_ACCOUNT repository variable)"
+        type: string
+        required: false
+      gcp_registry_secret_id:
+        description: "Secret Manager secret with the container registry pull token, required for GHCR private registries (optional — falls back to the PROVISION_GCP_REGISTRY_SECRET_ID repository variable; empty for public images)"
         type: string
         required: false
       main_domain:
-        description: "Root domain with a public Cloud DNS zone in the project (e.g. example.com); the app is also served at <app>.<env>.<main_domain> through a load balancer. Leave empty for the run.app URL only"
+        description: "Root domain with a public Cloud DNS zone in the project (e.g. example.com). When set, the template also serves the app at <app>.<env>.<main_domain> through a load balancer; leave empty for the run.app URL only"
         type: string
         required: false
         default: ""
@@ -104,6 +108,7 @@ jobs:
       gcp_region:                     ${{ steps.params.outputs.gcp_region }}
       gcp_workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}
       gcp_service_account:            ${{ steps.params.outputs.gcp_service_account }}
+      gcp_registry_secret_id:         ${{ steps.params.outputs.gcp_registry_secret_id }}
       main_domain:                    ${{ steps.params.outputs.main_domain }}
       infra_template_repo:            ${{ steps.params.outputs.infra_template_repo }}
       app_template_repo:              ${{ steps.params.outputs.app_template_repo }}
@@ -113,6 +118,7 @@ jobs:
       container_image:                ${{ steps.params.outputs.container_image }}
       container_registry_url:         ${{ steps.params.outputs.container_registry_url }}
       ci_workflow_file:               ${{ steps.params.outputs.ci_workflow_file }}
+      tfstate_bucket:                 ${{ steps.tfstate_names.outputs.bucket }}
       infra_repo_full:                ${{ steps.params.outputs.infra_repo_full }}
       app_repo_full:                  ${{ steps.params.outputs.app_repo_full }}
 
@@ -127,6 +133,7 @@ jobs:
           WD_REGION:             ${{ github.event.inputs.gcp_region }}
           WD_WIF_PROVIDER:       ${{ github.event.inputs.gcp_workload_identity_provider }}
           WD_SERVICE_ACCOUNT:    ${{ github.event.inputs.gcp_service_account }}
+          WD_REGISTRY_SECRET:    ${{ github.event.inputs.gcp_registry_secret_id }}
           WD_MAIN_DOMAIN:        ${{ github.event.inputs.main_domain }}
           WD_INFRA_TEMPLATE:     ${{ github.event.inputs.infra_template_repo }}
           WD_INFRA_TEMPLATE_REF: ${{ github.event.inputs.infra_template_ref }}
@@ -142,6 +149,7 @@ jobs:
           RD_REGION:             ${{ github.event.client_payload.gcp_region }}
           RD_WIF_PROVIDER:       ${{ github.event.client_payload.gcp_workload_identity_provider }}
           RD_SERVICE_ACCOUNT:    ${{ github.event.client_payload.gcp_service_account }}
+          RD_REGISTRY_SECRET:    ${{ github.event.client_payload.gcp_registry_secret_id }}
           RD_MAIN_DOMAIN:        ${{ github.event.client_payload.main_domain }}
           RD_INFRA_TEMPLATE:     ${{ github.event.client_payload.infra_template_repo }}
           RD_INFRA_TEMPLATE_REF: ${{ github.event.client_payload.infra_template_ref }}
@@ -156,6 +164,7 @@ jobs:
           VAR_REGION:            ${{ vars.PROVISION_GCP_REGION }}
           VAR_WIF_PROVIDER:      ${{ vars.PROVISION_GCP_WORKLOAD_IDENTITY_PROVIDER }}
           VAR_SERVICE_ACCOUNT:   ${{ vars.PROVISION_GCP_SERVICE_ACCOUNT }}
+          VAR_REGISTRY_SECRET:   ${{ vars.PROVISION_GCP_REGISTRY_SECRET_ID }}
           OWNER:                 ${{ github.repository_owner }}
         run: |
           APP_NAME="${WD_APP:-$RD_APP}"
@@ -166,6 +175,8 @@ jobs:
           GCP_REGION="${WD_REGION:-${RD_REGION:-$VAR_REGION}}"
           GCP_WIF_PROVIDER="${WD_WIF_PROVIDER:-${RD_WIF_PROVIDER:-$VAR_WIF_PROVIDER}}"
           GCP_SERVICE_ACCOUNT="${WD_SERVICE_ACCOUNT:-${RD_SERVICE_ACCOUNT:-$VAR_SERVICE_ACCOUNT}}"
+          # Optional: only private registries need it.
+          GCP_REGISTRY_SECRET_ID="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
           MAIN_DOMAIN="${WD_MAIN_DOMAIN:-$RD_MAIN_DOMAIN}"
           INFRA_TEMPLATE_REPO="${WD_INFRA_TEMPLATE:-$RD_INFRA_TEMPLATE}"
           INFRA_TEMPLATE_REF="${WD_INFRA_TEMPLATE_REF:-$RD_INFRA_TEMPLATE_REF}"
@@ -221,13 +232,6 @@ jobs:
             exit 1
           fi
 
-          # The environment choice is enforced by the UI only; a
-          # repository_dispatch payload can carry any string.
-          if ! [[ "$ENVIRONMENT" =~ ^(dev|staging|prod|all)$ ]]; then
-            echo "::error::environment must be one of dev, staging, prod, all (got '${ENVIRONMENT}')"
-            exit 1
-          fi
-
           # Presence of app_template_repo controls whether the application
           # repository phase runs; omitting it provisions infra only.
           WITH_APP_REPO=false
@@ -239,29 +243,54 @@ jobs:
             exit 1
           fi
 
-          # Project ID, region, WIF provider and service account are
-          # identifiers, not secrets in an OIDC flow; they are NOT masked
-          # because GitHub blanks masked values when they flow through job
-          # outputs to downstream jobs.
-          {
-            echo "app_name=$APP_NAME"
-            echo "environment=$ENVIRONMENT"
-            echo "gcp_project_id=$GCP_PROJECT_ID"
-            echo "gcp_region=$GCP_REGION"
-            echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER"
-            echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"
-            echo "main_domain=$MAIN_DOMAIN"
-            echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
-            echo "infra_template_ref=$INFRA_TEMPLATE_REF"
-            echo "app_template_repo=$APP_TEMPLATE_REPO"
-            echo "app_template_ref=$APP_TEMPLATE_REF"
-            echo "with_app_repo=$WITH_APP_REPO"
-            echo "container_image=$CONTAINER_IMAGE"
-            echo "container_registry_url=$CONTAINER_REGISTRY_URL"
-            echo "ci_workflow_file=$CI_WORKFLOW_FILE"
-            echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
-            echo "app_repo_full=${OWNER}/${APP_NAME}"
-          } >> "$GITHUB_OUTPUT"
+          # The provider name is parsed in configure-workload-identity for the
+          # pool that scopes the app repo's principal. A malformed name would
+          # silently yield a wrong principal rather than an error, so it is
+          # validated up front.
+          if ! [[ "$GCP_WIF_PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$ ]]; then
+            echo "::error::gcp_workload_identity_provider must be the provider's full resource name with the project NUMBER, e.g. projects/123456789/locations/global/workloadIdentityPools/github/providers/github"
+            exit 1
+          fi
+
+          if [[ -n "$GCP_REGISTRY_SECRET_ID" ]] && ! [[ "$GCP_REGISTRY_SECRET_ID" =~ ^(projects/[^/]+/secrets/)?[A-Za-z0-9_-]{1,255}$ ]]; then
+            echo "::error::gcp_registry_secret_id must be a Secret Manager secret name or its full resource name, e.g. registry-pull or projects/my-project-123/secrets/registry-pull"
+            exit 1
+          fi
+
+          # Note: the project ID, WIF provider and service account identify GCP
+          # principals. They are not secrets in an OIDC flow (security comes
+          # from the service account's workload identity bindings). They are
+          # NOT masked here because GitHub Actions blanks masked values when
+          # they flow through job outputs to downstream jobs.
+
+          echo "app_name=$APP_NAME"                             >> "$GITHUB_OUTPUT"
+          echo "environment=$ENVIRONMENT"                       >> "$GITHUB_OUTPUT"
+          echo "gcp_project_id=$GCP_PROJECT_ID"                 >> "$GITHUB_OUTPUT"
+          echo "gcp_region=$GCP_REGION"                         >> "$GITHUB_OUTPUT"
+          echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"       >> "$GITHUB_OUTPUT"
+          echo "gcp_registry_secret_id=$GCP_REGISTRY_SECRET_ID" >> "$GITHUB_OUTPUT"
+          echo "main_domain=$MAIN_DOMAIN"                       >> "$GITHUB_OUTPUT"
+          echo "infra_template_repo=$INFRA_TEMPLATE_REPO"       >> "$GITHUB_OUTPUT"
+          echo "infra_template_ref=$INFRA_TEMPLATE_REF"         >> "$GITHUB_OUTPUT"
+          echo "app_template_repo=$APP_TEMPLATE_REPO"           >> "$GITHUB_OUTPUT"
+          echo "app_template_ref=$APP_TEMPLATE_REF"             >> "$GITHUB_OUTPUT"
+          echo "with_app_repo=$WITH_APP_REPO"                   >> "$GITHUB_OUTPUT"
+          echo "container_image=$CONTAINER_IMAGE"               >> "$GITHUB_OUTPUT"
+          echo "container_registry_url=$CONTAINER_REGISTRY_URL" >> "$GITHUB_OUTPUT"
+          echo "ci_workflow_file=$CI_WORKFLOW_FILE"             >> "$GITHUB_OUTPUT"
+          echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"     >> "$GITHUB_OUTPUT"
+          echo "app_repo_full=${OWNER}/${APP_NAME}"             >> "$GITHUB_OUTPUT"
+
+      - name: Derive tfstate resource names
+        id: tfstate_names
+        env:
+          APP_NAME:       ${{ steps.params.outputs.app_name }}
+          GCP_PROJECT_ID: ${{ steps.params.outputs.gcp_project_id }}
+        run: |
+          # Must match the formula in scripts/bootstrap-tfstate-gcp.sh exactly
+          APP_SHORT=$(echo "$APP_NAME" | tr '[:upper:]' '[:lower:]' | tr -d '_' | cut -c1-20)
+          echo "bucket=tf-state-${APP_SHORT}-${GCP_PROJECT_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Build environment matrix
         id: matrix
@@ -278,10 +307,7 @@ jobs:
         env:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           ENVIRONMENT:    ${{ steps.params.outputs.environment }}
-          ENVIRONMENTS:   ${{ steps.matrix.outputs.environments }}
-          PROJECT_ID:     ${{ steps.params.outputs.gcp_project_id }}
           REGION:         ${{ steps.params.outputs.gcp_region }}
-          MAIN_DOMAIN:    ${{ steps.params.outputs.main_domain }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           TRIGGER:        ${{ github.event_name }}
@@ -290,30 +316,32 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Provision Infrastructure (GCP)
 
-          | Parameter        | Value                       |
-          |------------------|-----------------------------|
-          | Trigger          | \`$TRIGGER\`                |
-          | App name         | \`$APP_NAME\`               |
-          | Environment      | \`$ENVIRONMENT\`            |
-          | Matrix           | \`$ENVIRONMENTS\`           |
-          | Project          | \`$PROJECT_ID\`             |
-          | Region           | \`$REGION\`                 |
-          | Main domain      | \`${MAIN_DOMAIN:-(none)}\`  |
-          | Image            | \`$IMAGE\`                  |
-          | Registry         | \`$REGISTRY\`               |
-          | App repo phase   | \`$WITH_APP_REPO\`          |
+          | Parameter        | Value               |
+          |------------------|---------------------|
+          | Trigger          | \`$TRIGGER\`        |
+          | App name         | \`$APP_NAME\`       |
+          | Environment      | \`$ENVIRONMENT\`    |
+          | Region           | \`$REGION\`         |
+          | Image            | \`$IMAGE\`          |
+          | Registry         | \`$REGISTRY\`       |
+          | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2. Preflight existence checks — confirm the template repos (and any
   #    pinned refs) exist and the container image is anonymously pullable
-  #    BEFORE anything is created. All findings are reported together in the
-  #    job summary. Gating create-infra-repo gates the entire downstream
+  #    BEFORE anything is created. A mistyped value otherwise only surfaces
+  #    as a checkout failure mid-run — or worse, as a service waiting forever
+  #    for an image it can never pull. All findings are reported together in
+  #    the job summary. Gating create-infra-repo gates the entire downstream
   #    graph, so nothing runs on bad inputs.
   #
   #    The repo checks use GH_PAT when configured (proving the accessibility
   #    the app phase will need) and fall back to the workflow token, keeping
-  #    infra-only setups PAT-free.
+  #    infra-only setups PAT-free as documented in setup-github.md.
+  #
+  #    The job also enforces the environment promotion order (P16): staging
+  #    cannot be first-provisioned before dev, nor prod before dev + staging.
   # ────────────────────────────────────────────────────────────────────────────
   preflight:
     name: Preflight checks
@@ -332,9 +360,120 @@ jobs:
           APP_TEMPLATE_REF:    ${{ needs.resolve-inputs.outputs.app_template_ref }}
           IMAGE:               ${{ needs.resolve-inputs.outputs.container_image }}
           REGISTRY:            ${{ needs.resolve-inputs.outputs.container_registry_url }}
+          REGISTRY_SECRET_ARN: ${{ needs.resolve-inputs.outputs.gcp_registry_secret_id }}
+          REGISTRY_USER:       ${{ github.actor }}
         run: |
           export CONTAINER_IMAGE_FULL="${REGISTRY:+${REGISTRY}/}${IMAGE}"
           scripts/preflight-inputs.sh
+
+      # The promotion gate below reads the tfstate backend, which needs a
+      # cloud login. This job never binds a GitHub Environment, so the
+      # branch-scoped subject authenticates it — the same subject every other
+      # non-environment job uses.
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id:                 ${{ needs.resolve-inputs.outputs.gcp_project_id }}
+          workload_identity_provider: ${{ needs.resolve-inputs.outputs.gcp_workload_identity_provider }}
+          service_account:            ${{ needs.resolve-inputs.outputs.gcp_service_account }}
+          token_format:               access_token
+
+      - name: Environment promotion gate
+        env:
+          ENVS_JSON: ${{ needs.resolve-inputs.outputs.environments }}
+          BUCKET:    ${{ needs.resolve-inputs.outputs.tfstate_bucket }}
+        run: |
+          set -euo pipefail
+
+          # Promotion order is dev → staging → prod: staging cannot be
+          # first-provisioned before dev, nor prod before dev + staging. A
+          # prerequisite counts as satisfied when it is part of this same
+          # request (so 'all' always passes, with no lookups) or already
+          # provisioned. Reconciling an environment that already exists is
+          # always allowed, even if a prerequisite has since been deleted —
+          # the gate orders FIRST provisioning, it does not police steady
+          # state. "Already provisioned" is judged from the tfstate backend,
+          # the only signal that also works for infra-only runs.
+          ENVS=$(jq -r '.[]' <<<"$ENVS_JSON")
+          in_set() { grep -qx "$1" <<<"$ENVS"; }
+
+          # Evidence: every verdict lands in the job summary, pass or fail,
+          # in the same table style as the other preflight checks.
+          ROWS=()
+          GATE_RC=0
+          note() { ROWS+=("$1	$2	$3"); }
+          summary() {
+            {
+              echo "## Environment promotion gate"
+              echo ""
+              echo "| Result | Environment | Detail |"
+              echo "|--------|-------------|--------|"
+              local ROW S E D
+              for ROW in "${ROWS[@]}"; do
+                IFS=$'\t' read -r S E D <<<"$ROW"
+                echo "| $S | $E | $D |"
+              done
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          }
+
+          exists() {
+            local OBJ="gs://${BUCKET}/$1/default.tfstate" OUT N
+            # Classify failures: a missing bucket/object means "not
+            # provisioned", but an auth or transport error must fail the gate
+            # loudly — never be misread as "environment missing".
+            if ! OUT=$(gcloud storage objects describe "$OBJ" --format='value(name)' 2>&1 >/dev/null); then
+              if grep -qiE "404|NotFound|not found|matched no objects|does not exist" <<<"$OUT"; then
+                return 1
+              fi
+              OUT=$(tr '\n' ' ' <<<"$OUT" | tr '|' '/')
+              note "❌" "$1" "state backend query failed: ${OUT}"
+              summary
+              echo "::error::Environment promotion gate could not check '$1' (state backend query failed): ${OUT}"
+              exit 1
+            fi
+            # Presence alone is not proof: a destroyed environment can leave
+            # an empty state object behind, so the state must actually track
+            # resources. Only the resource count is read — state contents are
+            # never printed.
+            N=$(gcloud storage cat "$OBJ" 2>/dev/null | jq '.resources | length' 2>/dev/null || echo 0)
+            [[ "$N" -gt 0 ]]
+          }
+
+          require() {
+            local TARGET="$1"; shift
+            in_set "$TARGET" || return 0
+            local DETAIL=() MISSING=() P
+            for P in "$@"; do
+              if in_set "$P"; then
+                DETAIL+=("'$P' provisioned in this same run")
+              elif exists "$P"; then
+                DETAIL+=("'$P' already provisioned")
+              else
+                MISSING+=("$P")
+              fi
+            done
+            if [[ ${#MISSING[@]} -eq 0 ]]; then
+              local JOINED; JOINED=$(printf '%s; ' "${DETAIL[@]}"); JOINED="${JOINED%; }"
+              note "✅" "$TARGET" "$JOINED"
+              return 0
+            fi
+            if exists "$TARGET"; then
+              note "✅" "$TARGET" "already provisioned — reconcile allowed although prerequisite(s) no longer exist: ${MISSING[*]}"
+              echo "'$TARGET' is already provisioned — reconcile allowed although prerequisite(s) no longer exist: ${MISSING[*]}"
+              return 0
+            fi
+            note "❌" "$TARGET" "prerequisite environment(s) not provisioned yet: ${MISSING[*]} — provision ${MISSING[*]} first, or request 'all'"
+            echo "::error::Environment promotion gate: '$TARGET' requested, but prerequisite environment(s) not provisioned yet: ${MISSING[*]}. Provision ${MISSING[*]} first, or request 'all'."
+            GATE_RC=1
+          }
+
+          in_set dev && note "✅" "dev" "no prerequisites — promotion order starts here"
+          require staging dev
+          require prod dev staging
+
+          summary
+          [[ "$GATE_RC" -eq 0 ]] && echo "Environment promotion gate passed."
+          exit "$GATE_RC"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 3. Create infrastructure repository from template (idempotent)
@@ -389,10 +528,13 @@ jobs:
             exit 1
           fi
 
-          # The generate endpoint always seeds from the template's default
-          # branch; to honour a pinned ref, the template is cloned at that ref
-          # and its tree force-pushed as a single parentless commit, keeping
-          # the one-commit shape the generate endpoint produces.
+          # Pin the repo contents to a specific template ref if requested.
+          # GitHub's generate endpoint always seeds from the template's default
+          # branch; to honour a pinned tag/branch/SHA we clone the template at
+          # that exact ref and force-push its content onto the new repo's
+          # default branch — squashed to a single parentless commit, so the
+          # repo keeps the one-commit shape the generate endpoint produces
+          # instead of inheriting the template's full history.
           if [[ -n "$TEMPLATE_REF" ]]; then
             echo "Pinning ${REPO_FULL} to template ref ${TEMPLATE_REF}…"
             git clone \
@@ -401,6 +543,10 @@ jobs:
             git -C /tmp/template-infra-pin checkout "${TEMPLATE_REF}"
             git -C /tmp/template-infra-pin remote add target \
               "https://x-access-token:${GH_TOKEN}@github.com/${REPO_FULL}.git"
+            # commit-tree builds the parentless commit; the resolved SHA in
+            # its message records exactly which template commit the content
+            # came from, even if the pinned ref was a branch or tag that
+            # later moves.
             git -C /tmp/template-infra-pin config user.name  "github-actions[bot]"
             git -C /tmp/template-infra-pin config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             PIN_SHA=$(git -C /tmp/template-infra-pin rev-parse HEAD)
@@ -430,9 +576,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 4. Open a per-run tracking issue in the infrastructure repository. A
-  #    follow-up comment with the infrastructure summary (plan results,
-  #    verify counts) is posted by comment-infra-issue after apply + verify.
+  # 4. Open a per-run tracking issue in the infrastructure repository.
+  #     Created right after the infra repo is available (new or existing). A
+  #     follow-up comment with the full infrastructure summary (plan results,
+  #     verify counts) is posted by comment-infra-issue after apply + verify.
   # ────────────────────────────────────────────────────────────────────────────
   create-infra-issue:
     name: Create infra repo issue
@@ -447,8 +594,7 @@ jobs:
         env:
           ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
           APP_NAME:           ${{ needs.resolve-inputs.outputs.app_name }}
-          PROJECT_ID:         ${{ needs.resolve-inputs.outputs.gcp_project_id }}
-          REGION:             ${{ needs.resolve-inputs.outputs.gcp_region }}
+          GCP_REGION:         ${{ needs.resolve-inputs.outputs.gcp_region }}
           INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
           INFRA_TEMPLATE:     ${{ needs.resolve-inputs.outputs.infra_template_repo }}
           INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
@@ -474,7 +620,7 @@ jobs:
             echo
             echo "${REPO_LINE}"
             echo
-            echo "Cloud: GCP · Project: \`${PROJECT_ID}\` · Region: \`${REGION}\`"
+            echo "Cloud: GCP · Region: \`${GCP_REGION}\`"
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo
@@ -498,8 +644,10 @@ jobs:
           echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 5. Checkov – security and compliance scan, per target environment.
-  #    Prod uses the strict baseline, dev/staging the relaxed one.
+  # 5. Checkov – security and compliance scan, per target environment
+  #    Per-env scoping lets us keep prod-strict baselines (internal-only Cloud
+  #    Run ingress, long log retention) while allowing dev/staging to run
+  #    lighter, faster-to-tear-down footprints.
   # ────────────────────────────────────────────────────────────────────────────
   checkov:
     name: "Checkov · ${{ matrix.environment }}"
@@ -525,6 +673,7 @@ jobs:
         with:
           directory:                 terraform/environments/${{ matrix.environment }}
           framework:                 terraform
+          # Prod uses the strict baseline; dev/staging use the relaxed config
           config_file:               ${{ matrix.environment == 'prod' && '.checkov.yaml' || '.checkov.nonprod.yaml' }}
           output_format:             cli,sarif
           output_file_path:          console,checkov-results.sarif
@@ -536,10 +685,10 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file:      checkov-results.sarif
-          category:        checkov-terraform-gcp-${{ matrix.environment }}
+          category:        checkov-terraform-${{ matrix.environment }}
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 6. OpenTofu format check (once, not per-environment)
+  # 6. Terraform format check (once, not per-environment)
   # ────────────────────────────────────────────────────────────────────────────
   fmt:
     name: OpenTofu fmt check
@@ -567,7 +716,7 @@ jobs:
   # 7. Bootstrap remote state storage (idempotent – safe to run every time).
   # ────────────────────────────────────────────────────────────────────────────
   bootstrap-tfstate:
-    name: Bootstrap tfstate storage
+    name: Bootstrap tfstate bucket
     needs: [resolve-inputs, checkov, fmt]
     runs-on: ubuntu-latest
     steps:
@@ -634,9 +783,9 @@ jobs:
   #
   #    The workflow can be re-invoked any number of times — typically once per
   #    environment as it is rolled out. On re-runs the repo already exists and
-  #    creation is skipped, but environment configuration still runs (it is
-  #    idempotent). The bootstrap issue, CI observation and final comment are
-  #    only emitted on first creation.
+  #    creation is skipped, but environment configuration and OIDC trust
+  #    registration still run (they're idempotent). The bootstrap issue, CI
+  #    observation and final comment are only emitted on first creation.
   #
   #    Requires a PAT with `repo` + `workflow` + `admin:repo_hook` scopes (or a
   #    GitHub App installation token) exposed as the `GH_PAT` repository secret.
@@ -669,16 +818,18 @@ jobs:
             exit 0
           fi
 
-          # Captured just before the create call so observe-ci can find the
-          # CI run that template generation triggers on the first commit.
+          # Capture the wall-clock just before the create call so we can later
+          # find the auto-triggered CI run (template generation enqueues a
+          # workflow run on the first commit it pushes to `main`).
           CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           echo "created_at=${CREATED_AT}" >> "$GITHUB_OUTPUT"
 
           echo "Creating ${REPO_FULL} from template ${TEMPLATE}…"
           # Public repo: keeps the workshop's GHCR packages pullable
           # anonymously. Switch to `private=true` if your context
-          # requires it — see the app template README for the registry
-          # credential strategies private packages need.
+          # requires it — note the template's CI assumes Strategy 1
+          # (public package) by default; private repos need Strategy 2
+          # or 3, see the template README file.
           gh api -X POST "repos/${TEMPLATE}/generate" \
             -f "owner=${OWNER}" \
             -f "name=${APP_NAME}" \
@@ -704,8 +855,13 @@ jobs:
             exit 1
           fi
 
-          # Same pinning as the infra repo: the template tree at the requested
-          # ref, force-pushed as a single parentless commit.
+          # Pin the repo contents to a specific template ref if requested.
+          # GitHub's generate endpoint always seeds from the template's default
+          # branch; to honour a pinned tag/branch/SHA we clone the template at
+          # that exact ref and force-push its content onto the new repo's
+          # default branch — squashed to a single parentless commit, so the
+          # repo keeps the one-commit shape the generate endpoint produces
+          # instead of inheriting the template's full history.
           if [[ -n "$TEMPLATE_REF" ]]; then
             echo "Pinning ${REPO_FULL} to template ref ${TEMPLATE_REF}…"
             git clone \
@@ -714,6 +870,10 @@ jobs:
             git -C /tmp/template-app-pin checkout "${TEMPLATE_REF}"
             git -C /tmp/template-app-pin remote add target \
               "https://x-access-token:${GH_TOKEN}@github.com/${REPO_FULL}.git"
+            # commit-tree builds the parentless commit; the resolved SHA in
+            # its message records exactly which template commit the content
+            # came from, even if the pinned ref was a branch or tag that
+            # later moves.
             git -C /tmp/template-app-pin config user.name  "github-actions[bot]"
             git -C /tmp/template-app-pin config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             PIN_SHA=$(git -C /tmp/template-app-pin rev-parse HEAD)
@@ -726,8 +886,11 @@ jobs:
 
           echo "repo_existed=false" >> "$GITHUB_OUTPUT"
 
-      # New repos default the workflow token to `read`, which makes the
-      # template's CI fail to push to GHCR. Idempotent (PUT).
+      # Grant the default GITHUB_TOKEN write permission to GHCR (and other
+      # in-repo writes) so the template's CI workflow can `docker push` to
+      # ghcr.io/<owner>/<repo> using the workflow token. New repos default to
+      # `read` only, which causes `denied: permission_denied: write_package`.
+      # Idempotent (PUT) — safe to run on every invocation.
       - name: Allow workflows to write packages
         env:
           GH_TOKEN:  ${{ secrets.GH_PAT }}
@@ -757,8 +920,9 @@ jobs:
 
   # ────────────────────────────────────────────────────────────────────────────
   # 12. Per-run tracking issue in the application repository. Covers only
-  #     app-specific outcomes; infrastructure details are tracked in the
-  #     infra repo issue.
+  #     app-specific outcomes: whether the repo was created or already existed,
+  #     and (via a follow-up comment) env config and CI/CD results.
+  #     Infrastructure details are tracked separately in the infra repo issue.
   # ────────────────────────────────────────────────────────────────────────────
   create-run-issue:
     name: Create app repo issue
@@ -774,8 +938,7 @@ jobs:
         env:
           ENVIRONMENTS_JSON: ${{ needs.resolve-inputs.outputs.environments }}
           APP_NAME:          ${{ needs.resolve-inputs.outputs.app_name }}
-          PROJECT_ID:        ${{ needs.resolve-inputs.outputs.gcp_project_id }}
-          REGION:            ${{ needs.resolve-inputs.outputs.gcp_region }}
+          GCP_REGION:        ${{ needs.resolve-inputs.outputs.gcp_region }}
           APP_TEMPLATE:      ${{ needs.resolve-inputs.outputs.app_template_repo }}
           APP_REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
           REPO_EXISTED:      ${{ needs.create-app-repo.outputs.repo_existed }}
@@ -801,7 +964,7 @@ jobs:
             echo
             echo "${APP_REPO_LINE}"
             echo
-            echo "Cloud: GCP · Project: \`${PROJECT_ID}\` · Region: \`${REGION}\`"
+            echo "Cloud: GCP · region \`${GCP_REGION}\`"
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo
@@ -825,9 +988,9 @@ jobs:
           echo "number=$NUMBER"  >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 13. Comment on the infra repo issue with the infrastructure summary:
-  #     per-env plan results, verification test counts, and whether this run
-  #     was a provision or reconcile. Runs after apply + verify.
+  # 13. Comment on the infra repo issue with the full infrastructure summary:
+  #      per-env tofu plan results, verification test counts, and whether
+  #      this run was a provision or reconcile. Runs after apply + verify.
   # ────────────────────────────────────────────────────────────────────────────
   comment-infra-issue:
     name: Comment on infra issue
@@ -893,8 +1056,7 @@ jobs:
           INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
           INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
           INFRA_ISSUE_NUMBER: ${{ needs.create-infra-issue.outputs.infra_issue_number }}
-          PROJECT_ID:         ${{ needs.resolve-inputs.outputs.gcp_project_id }}
-          REGION:             ${{ needs.resolve-inputs.outputs.gcp_region }}
+          GCP_REGION:         ${{ needs.resolve-inputs.outputs.gcp_region }}
           PROVISION_URL:      ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
@@ -941,7 +1103,7 @@ jobs:
             CLOSING="Infrastructure provisioned and verified. The infra repo is the canonical source of truth — any changes committed there will be applied on the next provision run."
           else
             HEADING="Reconcile run summary"
-            CLOSING="Infrastructure reconciled against the current canonical contents of the infra repo. Resources were adjusted as needed; the deployed application image is preserved across reconcile runs."
+            CLOSING="Infrastructure reconciled against the current canonical contents of the infra repo. Resources were adjusted as needed; the application image deployed by the app repo's CI/CD is preserved across reconcile runs."
           fi
 
           {
@@ -950,7 +1112,7 @@ jobs:
             echo "| Stage | Result |"
             echo "|---|---|"
             echo "| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
-            echo "| Cloud / project / region | GCP / \`${PROJECT_ID}\` / \`${REGION}\` |"
+            echo "| Cloud / region | GCP · \`${GCP_REGION}\` |"
             echo "| Resources changed | + ${TOTAL_ADD} · ~ ${TOTAL_CHANGE} · - ${TOTAL_DESTROY} |"
             echo "| Verification tests | passed ${TOTAL_PASS} · failed ${TOTAL_FAIL} |"
             echo
@@ -961,6 +1123,7 @@ jobs:
             echo "${CLOSING}"
           } > /tmp/infra-comment.md
 
+          # Comment on the per-run issue in the infra repo
           if [[ -n "$INFRA_ISSUE_NUMBER" ]]; then
             gh issue comment "$INFRA_ISSUE_NUMBER" -R "$INFRA_REPO_FULL" --body-file /tmp/infra-comment.md
           fi
@@ -982,12 +1145,14 @@ jobs:
     steps:
       - name: Create environment and set variables
         env:
-          GH_TOKEN:  ${{ secrets.GH_PAT }}
-          REPO_FULL: ${{ needs.create-app-repo.outputs.repo_full }}
-          ENV:       ${{ matrix.environment }}
+          GH_TOKEN:   ${{ secrets.GH_PAT }}
+          REPO_FULL:  ${{ needs.create-app-repo.outputs.repo_full }}
+          ENV:        ${{ matrix.environment }}
         run: |
+          # 1. Create the environment (PUT is idempotent — 200 if it already exists).
           gh api -X PUT "repos/${REPO_FULL}/environments/${ENV}" --silent
 
+          # 2. Set per-environment variables. Try update first, fall back to create.
           set_var() {
             local name="$1" value="$2"
             if ! gh api -X PATCH "repos/${REPO_FULL}/environments/${ENV}/variables/${name}" \
@@ -998,25 +1163,39 @@ jobs:
           }
 
           # The app repo's deploy router (deploy.yml) picks its cloud-specific
-          # reusable workflow from this environment-scoped variable. This run
-          # stamps exactly the environments in its matrix as gcp.
+          # reusable workflow from this environment-scoped variable, so each
+          # environment can live on a different cloud. This run provisions
+          # GCP for exactly the environments in its matrix, so it stamps
+          # those — and only those — as gcp. A reconcile run by another
+          # cloud's workflow re-stamps the environments it owns.
           set_var DEPLOY_TARGET_CLOUD "gcp"
 
           echo "Environment '${ENV}' configured on ${REPO_FULL}"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 15. Let the app repo's environment-scoped OIDC subject impersonate the
-  #      platform service account through the Workload Identity Federation
-  #      pool, so the app repo's deploy can authenticate. Without it the
-  #      deploy fails at google-github-actions/auth with a permission denied
-  #      on iam.serviceAccounts.getAccessToken. Always runs (idempotent: skips
-  #      when the member is already bound) so re-invocations can register
-  #      additional environments.
+  # 15. Bind the app repo's OIDC subject to the platform service account so
+  #      tokens issued for the new repo can impersonate it through the
+  #      Workload Identity Federation pool. Without this, deploy.yml in the
+  #      new repo fails on google-github-actions/auth with "Permission
+  #      'iam.serviceAccounts.getAccessToken' denied".
   #
-  #      Prerequisites (one-time GCP setup): the provider maps
-  #      google.subject=assertion.sub and its attribute condition admits the
-  #      app repos, and the platform service account holds
-  #      roles/iam.serviceAccountAdmin on itself (to edit its own IAM policy).
+  #      Every member lives in ONE IAM policy on the service account, which
+  #      may be shared by other applications. So this job is a
+  #      read-modify-write and is deliberately conservative — it only ever
+  #      ADDS the exact principal for this app+env, and writes nothing when
+  #      the principal is already bound.
+  #
+  #      Prerequisite: the service account must hold
+  #      roles/iam.serviceAccountAdmin on itself (to read and edit its own IAM
+  #      policy), and the provider must map google.subject=assertion.sub with
+  #      an attribute condition that admits the app repos — creating or
+  #      changing the pool and provider is a setup-time decision, not
+  #      something this workflow should guess at.
+  #
+  #      The subject prefix is queried from GitHub rather than assembled from
+  #      the repo name: repos created after 2026-07-15 present immutable-ID
+  #      subjects (repo:owner@123/name@456:...), older repos the legacy
+  #      repo:owner/name form, and the principal matches it verbatim.
   # ────────────────────────────────────────────────────────────────────────────
   configure-workload-identity:
     name: "Workload identity · ${{ matrix.environment }}"
@@ -1025,8 +1204,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # Serialised: every environment edits the same service account IAM
-      # policy, and concurrent read-modify-write cycles conflict on its etag.
+      # SERIALISED ON PURPOSE. Every environment edits the same IAM policy;
+      # concurrent read-modify-write cycles conflict on its etag. Provisioning
+      # two different apps that share the service account concurrently can
+      # still race — do those one at a time.
       max-parallel: 1
       matrix:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
@@ -1039,7 +1220,7 @@ jobs:
           service_account:            ${{ needs.resolve-inputs.outputs.gcp_service_account }}
           token_format:               access_token
 
-      - name: Bind workload identity member
+      - name: Bind workload identity principal
         env:
           GH_TOKEN:        ${{ secrets.GH_PAT }}
           PROJECT_ID:      ${{ needs.resolve-inputs.outputs.gcp_project_id }}
@@ -1050,15 +1231,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! [[ "$WIF_PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$ ]]; then
-            echo "::error::gcp_workload_identity_provider must be the provider's full resource name with the project NUMBER (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>); got '${WIF_PROVIDER}'."
-            exit 1
-          fi
+          # The provider name was validated in resolve-inputs; the pool is
+          # everything before /providers/.
           POOL="${WIF_PROVIDER%/providers/*}"
 
-          # GitHub decides the token's subject format per repository
-          # (immutable-ID or legacy form), and the binding matches it
-          # verbatim: ask GitHub for the repo's actual prefix.
+          # GitHub decides the token's subject format per repository: repos
+          # created (or renamed/transferred) after 2026-07-15 embed immutable
+          # IDs (repo:owner@123/name@456:...), while older repos keep the
+          # plain repo:owner/name form. Ask GitHub for the repo's actual
+          # prefix instead of assuming either form — binding the wrong one
+          # only fails later, at google-github-actions/auth in the app repo's
+          # deploy, with "Permission 'iam.serviceAccounts.getAccessToken'
+          # denied".
           PREFIX=$(gh api "repos/${REPO_FULL}/actions/oidc/customization/sub" \
                      --jq '.sub_claim_prefix // empty' 2>/dev/null || true)
           if [[ -z "$PREFIX" ]]; then
@@ -1073,26 +1257,27 @@ jobs:
           fi
           MEMBER="principal://iam.googleapis.com/${POOL}/subject/${SUBJECT}"
           ROLE="roles/iam.workloadIdentityUser"
+          echo "Ensuring principal '${MEMBER}' holds ${ROLE} on '${SERVICE_ACCOUNT}'…"
 
           POLICY=$(gcloud iam service-accounts get-iam-policy "$SERVICE_ACCOUNT" \
                      --project "$PROJECT_ID" --format json)
-          BOUND=$(jq -r --arg r "$ROLE" '.bindings[]? | select(.role == $r and (.condition == null)) | .members[]' <<<"$POLICY")
+          BOUND=$(jq -r --arg r "$ROLE" '.bindings[]? | select(.role == $r and .condition == null) | .members[]' <<<"$POLICY")
 
           if grep -qxF "$MEMBER" <<<"$BOUND"; then
-            echo "Member '${MEMBER}' already holds ${ROLE} on ${SERVICE_ACCOUNT} — nothing to do"
+            echo "Principal '${MEMBER}' is already bound on '${SERVICE_ACCOUNT}' — nothing to do"
             exit 0
           fi
 
-          # A recreated repo presents a new immutable ID, leaving the old
-          # member unusable. Removing identity bindings is an operator's
-          # decision, so it is only reported.
+          # A recreated repo presents a new immutable ID, so the principal
+          # bound for the old repo can never be presented again. This workflow
+          # deliberately does not remove existing identity bindings; that is
+          # an operator's decision, so stale principals are only reported.
           OWNER="${REPO_FULL%%/*}"; NAME="${REPO_FULL#*/}"
           STALE=$(grep -E "/subject/repo:${OWNER}(@[0-9]+)?/${NAME}(@[0-9]+)?:environment:${ENV}$" <<<"$BOUND" || true)
-          if [[ -n "$STALE" ]]; then
-            while IFS= read -r M; do
-              echo "::warning::Stale workload identity member for ${REPO_FULL} / ${ENV} (the repo was likely deleted and recreated): ${M}. Remove it with: gcloud iam service-accounts remove-iam-policy-binding ${SERVICE_ACCOUNT} --project ${PROJECT_ID} --role ${ROLE} --member '${M}'"
-            done <<<"$STALE"
-          fi
+          while IFS= read -r M; do
+            [[ -z "$M" ]] && continue
+            echo "::warning::Stale workload identity principal for ${REPO_FULL} / ${ENV} (the repo was likely deleted and recreated): ${M}. Remove it with: gcloud iam service-accounts remove-iam-policy-binding ${SERVICE_ACCOUNT} --project ${PROJECT_ID} --role ${ROLE} --member '${M}'"
+          done <<<"$STALE"
 
           gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" \
             --project   "$PROJECT_ID" \
@@ -1100,12 +1285,20 @@ jobs:
             --member    "$MEMBER" \
             --condition None \
             --format    none
-          echo "Bound '${MEMBER}' to ${ROLE} on ${SERVICE_ACCOUNT}"
+          echo "Bound principal '${MEMBER}' on '${SERVICE_ACCOUNT}'"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 16. Observe the CI run that template generation auto-triggered, and
-  #     propagate its conclusion as this job's status. Contract with the app
-  #     template: ci.yml runs build/test AND the dev deploy in the same run.
+  # 16. Observe the CI run that template-generation auto-triggered.
+  #
+  #     When a repo is created from a template, GitHub pushes the initial
+  #     commit to `main` and any `on: push` workflows fire automatically. So
+  #     we don't dispatch CI ourselves — we just find that auto-run, watch it
+  #     to completion, and propagate its conclusion as this job's status.
+  #
+  #     Contract with the template repo: ci.yml runs build/test AND calls the
+  #     dev-deploy job as a reusable workflow inside the same run. A single
+  #     `success` conclusion means "build + test + dev deploy all passed".
+  #
   #     Skipped on re-runs: the auto-trigger only happens at creation time.
   # ────────────────────────────────────────────────────────────────────────────
   observe-ci:
@@ -1136,7 +1329,9 @@ jobs:
             --output-key  ci \
             --timeout-min 20
 
-      # watch-run.sh always exits 0 and reports the conclusion via outputs.
+      # watch-run.sh always exits 0 (it reports the conclusion via outputs).
+      # Translate a non-success conclusion into a job failure here so the
+      # platform run reflects reality.
       - name: Fail on non-success conclusion
         env:
           CI_RUN_ID:     ${{ steps.ci.outputs.ci_run_id }}
@@ -1151,13 +1346,15 @@ jobs:
 
   # ────────────────────────────────────────────────────────────────────────────
   # 17. Comment on the app repo issue with the app-specific run summary:
-  #     env config result, workload identity bindings, CI/CD run. Waits for
-  #     both configuration jobs so their results are available on reconcile
-  #     runs too, where observe-ci is skipped.
+  #     env config result, workload identity, CI/CD run. Waits for
+  #     configure-environments and configure-workload-identity so their
+  #     results are available even on reconcile runs (where observe-ci is
+  #     skipped and would not transitively hold for those jobs).
   # ────────────────────────────────────────────────────────────────────────────
   comment-app-issue:
     name: Comment on app issue
     needs: [resolve-inputs, create-app-repo, create-run-issue, configure-environments, configure-workload-identity, observe-ci]
+    # Always runs regardless of whether observe-ci was skipped (reconcile runs).
     if: always() && needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-run-issue.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -1193,7 +1390,7 @@ jobs:
           }
 
           PROV_ROW="| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
-          ENV_ROW="| Environment settings | \`${ENV_RESULT:-unknown}\` |"
+          ENV_ROW="| Environment settings/secrets | \`${ENV_RESULT:-unknown}\` |"
           WIF_ROW="| Workload identity bindings | \`${WIF_RESULT:-unknown}\` |"
 
           if [[ "$REPO_EXISTED" == "false" ]]; then
@@ -1222,8 +1419,8 @@ jobs:
             echo "${CLOSING}"
           } > /tmp/app-comment.md
 
-          # Per-environment access blocks written by the apply jobs (URL,
-          # test identity, credential commands — never values).
+          # Per-environment access blocks written by the apply jobs (URL, test
+          # user or test client, credential commands — never values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo
@@ -1236,13 +1433,15 @@ jobs:
             } >> /tmp/app-comment.md
           fi
 
+          # Comment on the per-run issue in the app repo
           if [[ -n "$ISSUE_NUMBER" ]]; then
             gh issue comment "$ISSUE_NUMBER" -R "$REPO_FULL" --body-file /tmp/app-comment.md
           fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 18. Consolidated platform-side step summary, linking to the per-repo
-  #     issues where the full run details live.
+  # 18. Write the consolidated platform-side step summary once both issue
+  #     comments have been posted. Links out to the per-repo issues where the
+  #     full run details live.
   # ────────────────────────────────────────────────────────────────────────────
   final-summary:
     name: Run report
@@ -1275,6 +1474,8 @@ jobs:
             if [[ -n "$INFRA_ISSUE_URL" ]]; then echo "| Infra repo issue | $INFRA_ISSUE_URL |"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # Per-environment access blocks written by the apply jobs (URL, test
+          # user or test client, credential commands — never values).
           if compgen -G "access/access-summary-*.md" >/dev/null; then
             {
               echo
