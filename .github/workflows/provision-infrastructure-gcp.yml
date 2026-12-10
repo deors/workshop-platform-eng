@@ -704,7 +704,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file:      checkov-results.sarif
-          category:        checkov-terraform-${{ matrix.environment }}
+          category:        checkov-terraform-${{ needs.resolve-inputs.outputs.app_name }}-${{ matrix.environment }}
 
   # ────────────────────────────────────────────────────────────────────────────
   # 6. OpenTofu format check (once, not per-environment)

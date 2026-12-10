@@ -92,10 +92,11 @@ documenting why the check is skipped. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md#terraform) for the rules around skips, and
 the template's own troubleshooting for which checks it already skips and why.
 
-Findings are uploaded to the repository's *Security* tab under a per-cloud,
-per-environment category (`checkov-terraform-<env>` for Azure,
-`checkov-terraform-aws-<env>` for AWS) so results from different clouds never
-overwrite each other.
+Findings are uploaded to the repository's *Security* tab under the category
+`checkov-terraform-<app_name>-<env>`, the same scheme on every cloud. Each
+application and environment keeps its own current analysis, so provisioning
+one application never closes another application's alerts. Filter the alerts
+list by that category to see one application's findings.
 
 ### A scheduled drift run does nothing, or reports less drift than expected
 
