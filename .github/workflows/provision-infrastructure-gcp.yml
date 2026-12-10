@@ -426,7 +426,7 @@ jobs:
             # provisioned", but an auth or transport error must fail the gate
             # loudly — never be misread as "environment missing".
             if ! OUT=$(gcloud storage objects describe "$OBJ" --format='value(name)' 2>&1 >/dev/null); then
-              if grep -qiE "404|NotFound|not found|matched no objects|does not exist" <<<"$OUT"; then
+              if grep -qE "404|NotFoundError" <<<"$OUT"; then
                 return 1
               fi
               OUT=$(tr '\n' ' ' <<<"$OUT" | tr '|' '/')
@@ -435,10 +435,10 @@ jobs:
               echo "::error::Environment promotion gate could not check '$1' (state backend query failed): ${OUT}"
               exit 1
             fi
-            # Presence alone is not proof: a destroyed environment can leave
-            # an empty state object behind, so the state must actually track
-            # resources. Only the resource count is read — state contents are
-            # never printed.
+            # A deleted environment deliberately leaves an accurate-EMPTY
+            # state object behind, so presence alone is not proof: the state
+            # must actually track resources. Only the resource count is read —
+            # state contents are never printed.
             N=$(gcloud storage cat "$OBJ" 2>/dev/null | jq '.resources | length' 2>/dev/null || echo 0)
             [[ "$N" -gt 0 ]]
           }
