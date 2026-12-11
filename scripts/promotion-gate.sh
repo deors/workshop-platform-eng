@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# promotion-gate.sh — environment promotion gate for the provisioning
-# workflows (P16).
+# promotion-gate.sh — environment promotion gate for the provisioning workflows.
 #
 # Promotion order is dev → staging → prod: staging cannot be first-provisioned
 # before dev, nor prod before dev + staging. A prerequisite counts as satisfied
