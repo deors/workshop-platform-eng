@@ -224,6 +224,7 @@ operator                ┌─────────────────�
 │   ├── bootstrap-tfstate-aws.sh             # Idempotent aws-cli state bootstrap (S3 bucket)
 │   ├── bootstrap-tfstate-gcp.sh             # Idempotent gcloud state bootstrap (Cloud Storage bucket)
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image (cloud-agnostic)
+│   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
 │   ├── tag-app-resources-azure.sh           # Merge an arbitrary tag set onto all app resources
 │   ├── tag-app-resources-aws.sh             # Same, via the Resource Groups Tagging API
 │   ├── trigger-provision-azure.sh           # CLI wrapper around repository_dispatch
