@@ -356,7 +356,7 @@ jobs:
           APP_TEMPLATE_REPO:   ${{ needs.resolve-inputs.outputs.app_template_repo }}
           APP_TEMPLATE_REF:    ${{ needs.resolve-inputs.outputs.app_template_ref }}
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image }}
-          REGISTRY_SECRET_ARN:  ${{ needs.resolve-inputs.outputs.aws_registry_secret_arn }}
+          REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.aws_registry_secret_arn }}
           REGISTRY_USER:        ${{ github.actor }}
         run: |
           scripts/preflight-inputs.sh

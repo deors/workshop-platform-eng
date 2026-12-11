@@ -24,7 +24,7 @@
 #   GH_TOKEN              token for the repo checks — the same one the run
 #                         uses later, so success here proves accessibility;
 #                         also used to log in to ghcr.io for the image check
-#   REGISTRY_SECRET_ARN   registry credentials secret of the run, or empty —
+#   REGISTRY_SECRET       registry credentials secret of the run, or empty —
 #                         only when set is the GHCR check authenticated
 #   REGISTRY_USER         username for the ghcr.io login (any GitHub login)
 #
@@ -88,7 +88,7 @@ if ! command -v docker >/dev/null; then
   note_fail "container image" "docker CLI not available on this runner — the image check could not run at all (this is a tooling problem, not a verdict on '${CONTAINER_IMAGE_FULL}')"
 else
   ACCESS="anonymously"
-  if [[ "${REGISTRY_HOST}" == "ghcr.io" && -n "${REGISTRY_SECRET_ARN:-}" && -n "${GH_TOKEN:-}" ]]; then
+  if [[ "${REGISTRY_HOST}" == "ghcr.io" && -n "${REGISTRY_SECRET:-}" && -n "${GH_TOKEN:-}" ]]; then
     if docker login ghcr.io -u "${REGISTRY_USER:-token}" --password-stdin <<<"${GH_TOKEN}" >/dev/null 2>&1; then
       ACCESS="with the platform's GitHub credentials"
     else
