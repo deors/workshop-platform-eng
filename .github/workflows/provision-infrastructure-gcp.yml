@@ -117,6 +117,7 @@ jobs:
       with_app_repo:                  ${{ steps.params.outputs.with_app_repo }}
       container_image:                ${{ steps.params.outputs.container_image }}
       container_registry_url:         ${{ steps.params.outputs.container_registry_url }}
+      container_image_full:           ${{ steps.params.outputs.container_image_full }}
       ci_workflow_file:               ${{ steps.params.outputs.ci_workflow_file }}
       tfstate_bucket:                 ${{ steps.tfstate_names.outputs.bucket }}
       infra_repo_full:                ${{ steps.params.outputs.infra_repo_full }}
@@ -232,6 +233,10 @@ jobs:
             exit 1
           fi
 
+          # Full image reference (registry/image:tag); the registry always has a
+          # value (ghcr.io default).
+          CONTAINER_IMAGE_FULL="${CONTAINER_REGISTRY_URL}/${CONTAINER_IMAGE}"
+
           # Presence of app_template_repo controls whether the application
           # repository phase runs; omitting it provisions infra only.
           WITH_APP_REPO=false
@@ -285,6 +290,7 @@ jobs:
             echo "with_app_repo=$WITH_APP_REPO"
             echo "container_image=$CONTAINER_IMAGE"
             echo "container_registry_url=$CONTAINER_REGISTRY_URL"
+            echo "container_image_full=$CONTAINER_IMAGE_FULL"
             echo "ci_workflow_file=$CI_WORKFLOW_FILE"
             echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
             echo "app_repo_full=${OWNER}/${APP_NAME}"
@@ -365,17 +371,15 @@ jobs:
 
       - name: Verify template repos and container image
         env:
-          GH_TOKEN:            ${{ secrets.GH_PAT || github.token }}
-          INFRA_TEMPLATE_REPO: ${{ needs.resolve-inputs.outputs.infra_template_repo }}
-          INFRA_TEMPLATE_REF:  ${{ needs.resolve-inputs.outputs.infra_template_ref }}
-          APP_TEMPLATE_REPO:   ${{ needs.resolve-inputs.outputs.app_template_repo }}
-          APP_TEMPLATE_REF:    ${{ needs.resolve-inputs.outputs.app_template_ref }}
-          IMAGE:               ${{ needs.resolve-inputs.outputs.container_image }}
-          REGISTRY:            ${{ needs.resolve-inputs.outputs.container_registry_url }}
-          REGISTRY_SECRET:     ${{ needs.resolve-inputs.outputs.gcp_registry_secret_id }}
-          REGISTRY_USER:       ${{ github.actor }}
+          GH_TOKEN:             ${{ secrets.GH_PAT || github.token }}
+          INFRA_TEMPLATE_REPO:  ${{ needs.resolve-inputs.outputs.infra_template_repo }}
+          INFRA_TEMPLATE_REF:   ${{ needs.resolve-inputs.outputs.infra_template_ref }}
+          APP_TEMPLATE_REPO:    ${{ needs.resolve-inputs.outputs.app_template_repo }}
+          APP_TEMPLATE_REF:     ${{ needs.resolve-inputs.outputs.app_template_ref }}
+          CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
+          REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.gcp_registry_secret_id }}
+          REGISTRY_USER:        ${{ github.actor }}
         run: |
-          export CONTAINER_IMAGE_FULL="${REGISTRY:+${REGISTRY}/}${IMAGE}"
           scripts/preflight-inputs.sh
 
       # The promotion gate below reads the tfstate backend, which needs a
