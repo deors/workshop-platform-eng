@@ -392,82 +392,22 @@ jobs:
       infra_repo_existed: ${{ steps.create.outputs.repo_existed }}
 
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+
       - name: Create from template
         id: create
         env:
-          GH_TOKEN:      ${{ secrets.GH_PAT }}
-          OWNER:         ${{ github.repository_owner }}
-          APP_NAME:      ${{ needs.resolve-inputs.outputs.app_name }}
-          REPO_FULL:     ${{ needs.resolve-inputs.outputs.infra_repo_full }}
-          TEMPLATE:      ${{ needs.resolve-inputs.outputs.infra_template_repo }}
-          TEMPLATE_REF:  ${{ needs.resolve-inputs.outputs.infra_template_ref }}
-        run: |
-          if gh api "repos/${REPO_FULL}" --silent 2>/dev/null; then
-            echo "Repository ${REPO_FULL} already exists — skipping creation"
-            echo "repo_existed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "Creating ${REPO_FULL} from template ${TEMPLATE}…"
-          # Public repo: the infrastructure code holds no secrets. Switch to
-          # `private=true` if your context requires it — every checkout of
-          # this repo uses GH_PAT, so nothing else in the run depends on its
-          # visibility.
-          gh api -X POST "repos/${TEMPLATE}/generate" \
-            -f "owner=${OWNER}" \
-            -f "name=${APP_NAME}-infra" \
-            -f "description=Infrastructure repository for ${APP_NAME} (provisioned by platform-eng)" \
-            -F "private=false" \
-            -F "include_all_branches=false"
-
-          # The "generate" endpoint is async. Wait until the repo exists AND
-          # its default branch is queryable so downstream actions/checkout sees
-          # an actual branch tip rather than a half-created repository.
-          READY=false
-          for _ in $(seq 1 30); do
-            DEFAULT_BRANCH=$(gh api "repos/${REPO_FULL}" --jq '.default_branch // ""' 2>/dev/null || true)
-            if [[ -n "$DEFAULT_BRANCH" ]] && gh api "repos/${REPO_FULL}/branches/${DEFAULT_BRANCH}" --silent 2>/dev/null; then
-              READY=true
-              break
-            fi
-            sleep 2
-          done
-
-          if [[ "$READY" != "true" ]]; then
-            echo "::error::Repository ${REPO_FULL} was created but its default branch did not become ready in time"
-            exit 1
-          fi
-
-          # Pin the repo contents to a specific template ref if requested.
-          # GitHub's generate endpoint always seeds from the template's default
-          # branch; to honour a pinned tag/branch/SHA we clone the template at
-          # that exact ref and force-push its content onto the new repo's
-          # default branch — squashed to a single parentless commit, so the
-          # repo keeps the one-commit shape the generate endpoint produces
-          # instead of inheriting the template's full history.
-          if [[ -n "$TEMPLATE_REF" ]]; then
-            echo "Pinning ${REPO_FULL} to template ref ${TEMPLATE_REF}…"
-            git clone \
-              "https://x-access-token:${GH_TOKEN}@github.com/${TEMPLATE}.git" \
-              /tmp/template-infra-pin
-            git -C /tmp/template-infra-pin checkout "${TEMPLATE_REF}"
-            git -C /tmp/template-infra-pin remote add target \
-              "https://x-access-token:${GH_TOKEN}@github.com/${REPO_FULL}.git"
-            # commit-tree builds the parentless commit; the resolved SHA in
-            # its message records exactly which template commit the content
-            # came from, even if the pinned ref was a branch or tag that
-            # later moves.
-            git -C /tmp/template-infra-pin config user.name  "github-actions[bot]"
-            git -C /tmp/template-infra-pin config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            PIN_SHA=$(git -C /tmp/template-infra-pin rev-parse HEAD)
-            PIN_COMMIT=$(git -C /tmp/template-infra-pin commit-tree "HEAD^{tree}" \
-              -m "Initial commit from ${TEMPLATE}@${PIN_SHA} (requested ref: ${TEMPLATE_REF})")
-            git -C /tmp/template-infra-pin push --force target \
-              "${PIN_COMMIT}:refs/heads/${DEFAULT_BRANCH}"
-            echo "Pinned ${REPO_FULL} default branch to template commit ${PIN_SHA}, squashed to a single commit"
-          fi
-
-          echo "repo_existed=false" >> "$GITHUB_OUTPUT"
+          GH_TOKEN:     ${{ secrets.GH_PAT }}
+          REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
+          TEMPLATE:     ${{ needs.resolve-inputs.outputs.infra_template_repo }}
+          TEMPLATE_REF: ${{ needs.resolve-inputs.outputs.infra_template_ref }}
+          DESCRIPTION:  Infrastructure repository for ${{ needs.resolve-inputs.outputs.app_name }} (provisioned by platform-eng)
+          # Public: the infrastructure code holds no secrets. Set 'true' if your
+          # context requires it — every checkout of this repo uses GH_PAT, so
+          # nothing else in the run depends on its visibility.
+          PRIVATE:      'false'
+        run: scripts/create-repo-from-template.sh
 
       - name: Summary
         env:
@@ -1024,95 +964,24 @@ jobs:
       repo_full:    ${{ needs.resolve-inputs.outputs.app_repo_full }}
       created_at:   ${{ steps.create.outputs.created_at }}
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+
       - name: Create from template
         id: create
         env:
           GH_TOKEN:     ${{ secrets.GH_PAT }}
-          OWNER:        ${{ github.repository_owner }}
-          APP_NAME:     ${{ needs.resolve-inputs.outputs.app_name }}
           REPO_FULL:    ${{ needs.resolve-inputs.outputs.app_repo_full }}
           TEMPLATE:     ${{ needs.resolve-inputs.outputs.app_template_repo }}
           TEMPLATE_REF: ${{ needs.resolve-inputs.outputs.app_template_ref }}
-        run: |
-          if gh api "repos/${REPO_FULL}" --silent 2>/dev/null; then
-            echo "Repository ${REPO_FULL} already exists — skipping creation"
-            echo "repo_existed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          DESCRIPTION:  Application repository for ${{ needs.resolve-inputs.outputs.app_name }} (provisioned by platform-eng)
+          # Public: keeps the workshop's GHCR packages pullable anonymously.
+          # Set 'true' if your context requires it — the template's CI assumes
+          # Strategy 1 (public package) by default; private repos need
+          # Strategy 2 or 3, see the template README file.
+          PRIVATE:      'false'
+        run: scripts/create-repo-from-template.sh
 
-          # Capture the wall-clock just before the create call so we can later
-          # find the auto-triggered CI run (template generation enqueues a
-          # workflow run on the first commit it pushes to `main`).
-          CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          echo "created_at=${CREATED_AT}" >> "$GITHUB_OUTPUT"
-
-          echo "Creating ${REPO_FULL} from template ${TEMPLATE}…"
-          # Public repo: keeps the workshop's GHCR packages pullable
-          # anonymously. Switch to `private=true` if your context
-          # requires it — note the template's CI assumes Strategy 1
-          # (public package) by default; private repos need Strategy 2
-          # or 3, see the template README file.
-          gh api -X POST "repos/${TEMPLATE}/generate" \
-            -f "owner=${OWNER}" \
-            -f "name=${APP_NAME}" \
-            -f "description=Application repository for ${APP_NAME} (provisioned by platform-eng)" \
-            -F "private=false" \
-            -F "include_all_branches=false"
-
-          # The "generate" endpoint is async. Wait until the repo exists AND
-          # its default branch is queryable so later CI observation targets a
-          # fully initialized repository.
-          READY=false
-          for _ in $(seq 1 30); do
-            DEFAULT_BRANCH=$(gh api "repos/${REPO_FULL}" --jq '.default_branch // ""' 2>/dev/null || true)
-            if [[ -n "$DEFAULT_BRANCH" ]] && gh api "repos/${REPO_FULL}/branches/${DEFAULT_BRANCH}" --silent 2>/dev/null; then
-              READY=true
-              break
-            fi
-            sleep 2
-          done
-
-          if [[ "$READY" != "true" ]]; then
-            echo "::error::Repository ${REPO_FULL} was created but its default branch did not become ready in time"
-            exit 1
-          fi
-
-          # Pin the repo contents to a specific template ref if requested.
-          # GitHub's generate endpoint always seeds from the template's default
-          # branch; to honour a pinned tag/branch/SHA we clone the template at
-          # that exact ref and force-push its content onto the new repo's
-          # default branch — squashed to a single parentless commit, so the
-          # repo keeps the one-commit shape the generate endpoint produces
-          # instead of inheriting the template's full history.
-          if [[ -n "$TEMPLATE_REF" ]]; then
-            echo "Pinning ${REPO_FULL} to template ref ${TEMPLATE_REF}…"
-            git clone \
-              "https://x-access-token:${GH_TOKEN}@github.com/${TEMPLATE}.git" \
-              /tmp/template-app-pin
-            git -C /tmp/template-app-pin checkout "${TEMPLATE_REF}"
-            git -C /tmp/template-app-pin remote add target \
-              "https://x-access-token:${GH_TOKEN}@github.com/${REPO_FULL}.git"
-            # commit-tree builds the parentless commit; the resolved SHA in
-            # its message records exactly which template commit the content
-            # came from, even if the pinned ref was a branch or tag that
-            # later moves.
-            git -C /tmp/template-app-pin config user.name  "github-actions[bot]"
-            git -C /tmp/template-app-pin config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            PIN_SHA=$(git -C /tmp/template-app-pin rev-parse HEAD)
-            PIN_COMMIT=$(git -C /tmp/template-app-pin commit-tree "HEAD^{tree}" \
-              -m "Initial commit from ${TEMPLATE}@${PIN_SHA} (requested ref: ${TEMPLATE_REF})")
-            git -C /tmp/template-app-pin push --force target \
-              "${PIN_COMMIT}:refs/heads/${DEFAULT_BRANCH}"
-            echo "Pinned ${REPO_FULL} default branch to template commit ${PIN_SHA}, squashed to a single commit"
-          fi
-
-          echo "repo_existed=false" >> "$GITHUB_OUTPUT"
-
-      # Grant the default GITHUB_TOKEN write permission to GHCR (and other
-      # in-repo writes) so the template's CI workflow can `docker push` to
-      # ghcr.io/<owner>/<repo> using the workflow token. New repos default to
-      # `read` only, which causes `denied: permission_denied: write_package`.
-      # Idempotent (PUT) — safe to run on every invocation.
       - name: Allow workflows to write packages
         env:
           GH_TOKEN:  ${{ secrets.GH_PAT }}
