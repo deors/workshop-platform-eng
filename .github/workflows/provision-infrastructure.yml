@@ -1437,7 +1437,7 @@ jobs:
           CI_CONCLUSION: ${{ steps.ci.outputs.ci_conclusion }}
         run: |
           if [[ "$CI_CONCLUSION" == "error" ]]; then
-            echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the app repo's Actions tab} shows the run's actual state"
+            echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the Actions tab of the app repo} shows the run's actual state"
             exit 1
           fi
           if [[ "$CI_CONCLUSION" != "success" ]]; then
