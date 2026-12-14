@@ -223,6 +223,7 @@ operator                ┌─────────────────�
 │   ├── bootstrap-tfstate-azure.sh           # Idempotent az-cli state bootstrap (storage account)
 │   ├── bootstrap-tfstate-aws.sh             # Idempotent aws-cli state bootstrap (S3 bucket)
 │   ├── bootstrap-tfstate-gcp.sh             # Idempotent gcloud state bootstrap (Cloud Storage bucket)
+│   ├── create-repo-from-template.sh         # Idempotent repo creation from a template, optionally pinned to a ref (cloud-agnostic)
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
 │   ├── tag-app-resources-azure.sh           # Merge an arbitrary tag set onto all app resources
