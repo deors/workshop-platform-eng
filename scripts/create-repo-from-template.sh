@@ -2,7 +2,8 @@
 # create-repo-from-template.sh — idempotent "create a repository from a
 # template" for the provisioning workflows:
 #
-#   1. if the repository already exists, report it and stop
+#   1. if the repository already exists, report it and stop; a lookup that
+#      fails other than with HTTP 404 fails the script with the API's message
 #   2. otherwise create it with the template's `generate` endpoint
 #   3. wait until its default branch is queryable (`generate` is async)
 #   4. when a template ref is given, replace the default branch with the
@@ -31,10 +32,13 @@ OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 READY_ATTEMPTS="${READY_ATTEMPTS:-30}"
 READY_INTERVAL="${READY_INTERVAL:-2}"
 
-if gh api "repos/${REPO_FULL}" --silent 2>/dev/null; then
+if LOOKUP_ERR=$(gh api "repos/${REPO_FULL}" --silent 2>&1); then
   echo "Repository ${REPO_FULL} already exists — skipping creation"
   echo "repo_existed=true" >> "${OUTPUT}"
   exit 0
+elif ! grep -q "HTTP 404" <<<"${LOOKUP_ERR}"; then
+  echo "::error::Could not check whether ${REPO_FULL} exists: $(tr '\n' ' ' <<<"${LOOKUP_ERR}")"
+  exit 1
 fi
 
 # Lets callers find the CI run that the first pushed commit triggers.

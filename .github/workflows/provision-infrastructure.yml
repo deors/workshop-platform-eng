@@ -1253,14 +1253,20 @@ jobs:
           # 1. Create the environment (PUT is idempotent — 200 if it already exists).
           gh api -X PUT "repos/${REPO_FULL}/environments/${ENV}" --silent
 
-          # 2. Set per-environment variables. Try update first, fall back to create.
+          # 2. Set per-environment variables. Update first; only a 404 (variable
+          #    missing) falls back to create, any other failure stops the job.
           set_var() {
-            local name="$1" value="$2"
-            if ! gh api -X PATCH "repos/${REPO_FULL}/environments/${ENV}/variables/${name}" \
-                   -f "name=${name}" -f "value=${value}" --silent 2>/dev/null; then
-              gh api -X POST "repos/${REPO_FULL}/environments/${ENV}/variables" \
-                -f "name=${name}" -f "value=${value}" --silent
+            local name="$1" value="$2" err
+            if err=$(gh api -X PATCH "repos/${REPO_FULL}/environments/${ENV}/variables/${name}" \
+                       -f "name=${name}" -f "value=${value}" --silent 2>&1); then
+              return 0
             fi
+            if ! grep -q "HTTP 404" <<<"$err"; then
+              echo "::error::Could not update variable ${name} in environment '${ENV}': $(tr '\n' ' ' <<<"$err")"
+              return 1
+            fi
+            gh api -X POST "repos/${REPO_FULL}/environments/${ENV}/variables" \
+              -f "name=${name}" -f "value=${value}" --silent
           }
 
           set_var AZURE_TENANT_ID       "$TID"
@@ -1460,6 +1466,10 @@ jobs:
           CI_RUN_URL:    ${{ steps.ci.outputs.ci_run_url }}
           CI_CONCLUSION: ${{ steps.ci.outputs.ci_conclusion }}
         run: |
+          if [[ "$CI_CONCLUSION" == "error" ]]; then
+            echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the app repo's Actions tab} shows the run's actual state"
+            exit 1
+          fi
           if [[ "$CI_CONCLUSION" != "success" ]]; then
             echo "::error::CI run #${CI_RUN_ID:-(unknown)} concluded as '${CI_CONCLUSION:-(unknown)}' — see ${CI_RUN_URL:-(no URL)} for details on the root cause"
             exit 1
@@ -1519,7 +1529,9 @@ jobs:
             HEADING="Bootstrap run summary"
             CI_ROW="| CI + dev deploy (app repo) | $(fmt "$CI_RUN_URL" "${CI_CONCLUSION:-skipped}")${CI_RUN_ID:+ (run #${CI_RUN_ID})} |"
             ROWS=$(printf '%s\n%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$CRED_ROW" "$CI_ROW")
-            if [[ "$CI_CONCLUSION" == "success" ]]; then
+            if [[ "$CI_CONCLUSION" == "error" ]]; then
+              CLOSING="⚠️ The platform could not observe the CI run (conclusion: \`error\`): a GitHub API call failed — see the platform run's \`observe-ci\` job for the message. The CI run itself may still succeed; check ${CI_RUN_URL:-the app repo's Actions tab} for its actual result."
+            elif [[ "$CI_CONCLUSION" == "success" ]]; then
               CLOSING="The application repository is now ready for development. Its README is still the template's — replace it with your application's. Every push to \`main\` runs CI and, on success, deploys to dev."
             else
               CI_LINK="${CI_RUN_URL:-the CI run}"
