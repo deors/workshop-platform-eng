@@ -355,7 +355,7 @@ Resources → Run workflow**, and provide:
 | `app_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the app template |
 | `container_image` | yes | image reference **without** the registry host, e.g. `deors/template-helloworld-express:sha-af53b68`. The archetype fixes the container contract — port 8080, health endpoint `/health`; the image must follow it |
 | `container_registry_url` | no | _(leave empty — defaults to `ghcr.io`)_ registry host prepended to `container_image` |
-| `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ |
+| `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ the workflow must accept `workflow_dispatch` |
 
 > **Reconcile caveat.** `container_image` only matters on the first apply —
 > afterwards CI/CD workflows own the deployed container image.
@@ -433,7 +433,7 @@ repository from your template, configures its GitHub Environments + variables
 the app repo's deploy router reads to pick its cloud, so different
 environments of one app can target different clouds), appends the per-env
 OIDC subjects to the role's trust policy,
-observes the auto-triggered CI in the new repo, and posts a summary comment on
+starts and observes the first CI run in the new repo, and posts a summary comment on
 the per-run tracking issue. When `app_template_repo` is omitted, all of those
 steps are skipped and only the infra issue and final summary are written.
 

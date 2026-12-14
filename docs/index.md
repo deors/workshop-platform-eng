@@ -143,8 +143,8 @@ encrypted at rest, private, and reachable only over TLS.
 Beyond the cloud side, the platform also takes care of the **application
 repository**: it creates a new repo from a template you choose, configures
 GitHub Environments + variables, registers the per-env OIDC federated
-credentials on the platform service principal, observes the auto-triggered
-CI run, and writes a per-run issue summarising plan deltas and verification
+credentials on the platform service principal, starts the repository's first
+CI run once all of that is in place and observes it, and writes a per-run issue summarising plan deltas and verification
 test counts.
 
 ## Architecture at a glance
@@ -164,7 +164,7 @@ operator                ┌─────────────────�
                         │   9. open per-run tracking issue            │
                         │  10. configure GitHub Environments + vars   │
                         │  11. register OIDC fed-creds on SP          │
-                        │  12. observe CI run (first creation only)   │
+                        │  12. start + observe first CI run           │
                         │  13. summarise + comment on the issue       │
                         └────┬────────────────────────────────┬───────┘
                              │                                │
@@ -227,6 +227,7 @@ operator                ┌─────────────────�
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
 │   ├── run-outcome.sh                       # Run outcome for the tracking-issue comments and the Run report (cloud-agnostic)
+│   ├── start-first-ci.sh                    # Enable Actions on a new app repo and dispatch its first CI run (cloud-agnostic)
 │   ├── tag-app-resources-azure.sh           # Merge an arbitrary tag set onto all app resources
 │   ├── tag-app-resources-aws.sh             # Same, via the Resource Groups Tagging API
 │   ├── trigger-provision-azure.sh           # CLI wrapper around repository_dispatch

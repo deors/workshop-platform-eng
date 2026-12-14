@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # watch-run.sh
-# Discover a workflow run on a remote repo by filename or display-name match,
-# then wait for it to finish and report its conclusion. Used by the
-# provisioning workflows to observe the CI run GitHub starts on the first push
-# to a new application repo; the dev deploy runs inside that CI run.
+# Wait for a workflow run on a remote repo to finish and report its
+# conclusion. The run is given by id, or discovered by filename or
+# display-name match among the runs created since a timestamp. Used by the
+# provisioning workflows to observe the first CI run they dispatch in a new
+# application repo; the dev deploy runs inside that CI run.
 #
 # Usage:
 #   scripts/watch-run.sh \
 #     --repo owner/name \
-#     --since 2026-04-28T10:00:00Z \
 #     --output-key ci \
+#     [--run-id 123456789]               # watch this run, no discovery
+#     [--since 2026-04-28T10:00:00Z]     # required without --run-id
 #     [--workflow ci.yml]                # match by workflow file
 #     [--name-pattern '^Deploy$']        # match by run/workflow display-name
 #     [--timeout-min 20]
@@ -28,13 +30,14 @@
 
 set -uo pipefail
 
-REPO=""; SINCE=""; OUT_KEY=""
+REPO=""; SINCE=""; OUT_KEY=""; RUN_ID=""
 WORKFLOW=""; NAME_PATTERN=""; TIMEOUT_MIN=20
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)         REPO="$2";          shift 2 ;;
     --since)        SINCE="$2";         shift 2 ;;
+    --run-id)       RUN_ID="$2";        shift 2 ;;
     --output-key)   OUT_KEY="$2";       shift 2 ;;
     --workflow)     WORKFLOW="$2";      shift 2 ;;
     --name-pattern) NAME_PATTERN="$2";  shift 2 ;;
@@ -44,9 +47,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z "$REPO"    ]] && { echo "--repo is required"        >&2; exit 2; }
-[[ -z "$SINCE"   ]] && { echo "--since is required"       >&2; exit 2; }
 [[ -z "$OUT_KEY" ]] && { echo "--output-key is required"  >&2; exit 2; }
-[[ -z "$WORKFLOW" && -z "$NAME_PATTERN" ]] && { echo "--workflow or --name-pattern required" >&2; exit 2; }
+if [[ -z "$RUN_ID" ]]; then
+  [[ -z "$SINCE" ]] && { echo "--since is required without --run-id" >&2; exit 2; }
+  [[ -z "$WORKFLOW" && -z "$NAME_PATTERN" ]] && { echo "--workflow or --name-pattern required without --run-id" >&2; exit 2; }
+fi
 
 emit() {
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
@@ -67,13 +72,12 @@ fail_with() {
 }
 
 # ── Find the run ──────────────────────────────────────────────────────────────
-echo "Looking for run in ${REPO} created since ${SINCE}…"
-RUN_ID=""
 ERR_FILE=$(mktemp)
 trap 'rm -f "$ERR_FILE"' EXIT
 DEADLINE=$(( $(date +%s) + TIMEOUT_MIN * 60 ))
+[[ -z "$RUN_ID" ]] && echo "Looking for run in ${REPO} created since ${SINCE}…"
 
-while [[ $(date +%s) -lt $DEADLINE ]]; do
+while [[ -z "$RUN_ID" && $(date +%s) -lt $DEADLINE ]]; do
   if [[ -n "$WORKFLOW" ]]; then
     RUN_ID=$(gh run list -R "$REPO" --workflow "$WORKFLOW" --created ">${SINCE}" \
               --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>"$ERR_FILE") \
