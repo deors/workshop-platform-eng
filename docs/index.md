@@ -226,6 +226,7 @@ operator                ┌─────────────────�
 │   ├── create-repo-from-template.sh         # Idempotent repo creation from a template, optionally pinned to a ref (cloud-agnostic)
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
+│   ├── run-outcome.sh                       # Run outcome for the tracking-issue comments and the Run report (cloud-agnostic)
 │   ├── tag-app-resources-azure.sh           # Merge an arbitrary tag set onto all app resources
 │   ├── tag-app-resources-aws.sh             # Same, via the Resource Groups Tagging API
 │   ├── trigger-provision-azure.sh           # CLI wrapper around repository_dispatch
