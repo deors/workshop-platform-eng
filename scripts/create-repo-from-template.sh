@@ -5,10 +5,14 @@
 #   1. if the repository already exists, report it and stop; a lookup that
 #      fails other than with HTTP 404 fails the script with the API's message
 #   2. otherwise create it with the template's `generate` endpoint
-#   3. wait until its default branch is queryable (`generate` is async)
-#   4. when a template ref is given, replace the default branch with the
+#   3. with GATE_ACTIONS, disable Actions on it at once, so the pushes that
+#      seed it start no workflow run
+#   4. wait until its default branch is queryable (`generate` is async)
+#   5. when a template ref is given, replace the default branch with the
 #      template's content at that ref, as a single parentless commit whose
 #      message records the resolved template SHA
+#   6. with GATE_ACTIONS, delete any run that started before Actions was
+#      disabled; the caller enables Actions and starts the first run itself
 #
 # Inputs via environment:
 #   REPO_FULL     owner/name of the repository to create            (required)
@@ -16,11 +20,15 @@
 #   TEMPLATE_REF  tag, branch or SHA to pin the content to, or empty
 #   DESCRIPTION   repository description                            (required)
 #   PRIVATE       true | false — visibility of a created repository (required)
+#   GATE_ACTIONS  true to leave a created repository with Actions disabled
 #   GH_TOKEN      token able to create repositories under the owner and push
 #
 # Outputs (appended to $GITHUB_OUTPUT):
-#   repo_existed  true | false
-#   created_at    UTC timestamp taken just before `generate`; only when created
+#   repo_existed      true | false
+#   first_ci_pending  true when GATE_ACTIONS is set and the repository was
+#                     created now, or exists with Actions disabled and no
+#                     workflow run yet (an earlier attempt stopped before the
+#                     first CI run); false otherwise
 #
 # Requires: gh, git.
 
@@ -28,21 +36,34 @@ set -euo pipefail
 
 : "${REPO_FULL:?}" "${TEMPLATE:?}" "${DESCRIPTION:?}" "${PRIVATE:?}" "${GH_TOKEN:?}"
 TEMPLATE_REF="${TEMPLATE_REF:-}"
+GATE_ACTIONS="${GATE_ACTIONS:-false}"
 OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 READY_ATTEMPTS="${READY_ATTEMPTS:-30}"
 READY_INTERVAL="${READY_INTERVAL:-2}"
+# GitHub creates the run for a push several seconds after the push; a run that
+# raced the disable shows up within this window.
+SETTLE_SECONDS="${SETTLE_SECONDS:-15}"
 
 if LOOKUP_ERR=$(gh api "repos/${REPO_FULL}" --silent 2>&1); then
   echo "Repository ${REPO_FULL} already exists — skipping creation"
   echo "repo_existed=true" >> "${OUTPUT}"
+  PENDING=false
+  if [[ "${GATE_ACTIONS}" == "true" ]]; then
+    STATE=$(gh api "repos/${REPO_FULL}/actions/permissions" --jq '.enabled') \
+      || { echo "::error::Could not read the Actions settings of ${REPO_FULL}"; exit 1; }
+    if [[ "${STATE}" == "false" ]]; then
+      RUNS=$(gh api "repos/${REPO_FULL}/actions/runs?per_page=1" --jq '.total_count') \
+        || { echo "::error::Could not list the workflow runs of ${REPO_FULL}"; exit 1; }
+      [[ "${RUNS}" == "0" ]] && PENDING=true
+    fi
+  fi
+  [[ "${PENDING}" == "true" ]] && echo "Actions is still disabled and no run exists — the first CI run is still pending"
+  echo "first_ci_pending=${PENDING}" >> "${OUTPUT}"
   exit 0
 elif ! grep -q "HTTP 404" <<<"${LOOKUP_ERR}"; then
   echo "::error::Could not check whether ${REPO_FULL} exists: $(tr '\n' ' ' <<<"${LOOKUP_ERR}")"
   exit 1
 fi
-
-# Lets callers find the CI run that the first pushed commit triggers.
-echo "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${OUTPUT}"
 
 echo "Creating ${REPO_FULL} from template ${TEMPLATE}…"
 gh api -X POST "repos/${TEMPLATE}/generate" \
@@ -51,6 +72,12 @@ gh api -X POST "repos/${TEMPLATE}/generate" \
   -f "description=${DESCRIPTION}" \
   -F "private=${PRIVATE}" \
   -F "include_all_branches=false"
+GENERATED_AT=$(date +%s)
+
+if [[ "${GATE_ACTIONS}" == "true" ]]; then
+  gh api -X PUT "repos/${REPO_FULL}/actions/permissions" -F enabled=false --silent
+  echo "Disabled Actions on ${REPO_FULL} until the platform has configured it"
+fi
 
 READY=false
 DEFAULT_BRANCH=""
@@ -86,4 +113,30 @@ if [[ -n "${TEMPLATE_REF}" ]]; then
   echo "Pinned ${REPO_FULL} default branch to template commit ${PIN_SHA}, squashed to a single commit"
 fi
 
+if [[ "${GATE_ACTIONS}" == "true" ]]; then
+  WAIT=$(( GENERATED_AT + SETTLE_SECONDS - $(date +%s) ))
+  (( WAIT > 0 )) && sleep "${WAIT}"
+  # A disabled repository ends its queued runs within seconds; a run can only
+  # be deleted once completed.
+  CLEAN=false
+  for _ in $(seq 1 30); do
+    RUNS=$(gh api "repos/${REPO_FULL}/actions/runs" \
+             --jq '.workflow_runs[] | "\(.id) \(.status)"') \
+      || { echo "::error::Could not list the workflow runs of ${REPO_FULL}"; exit 1; }
+    if [[ -z "${RUNS}" ]]; then CLEAN=true; break; fi
+    while read -r RUN_ID RUN_STATUS; do
+      if [[ "${RUN_STATUS}" == "completed" ]]; then
+        gh api -X DELETE "repos/${REPO_FULL}/actions/runs/${RUN_ID}" --silent
+        echo "Deleted seed run ${RUN_ID}, started before Actions was disabled"
+      fi
+    done <<<"${RUNS}"
+    sleep 2
+  done
+  if [[ "${CLEAN}" != "true" ]]; then
+    echo "::error::Runs started before Actions was disabled on ${REPO_FULL} did not complete in time: ${RUNS//$'\n'/, }"
+    exit 1
+  fi
+fi
+
 echo "repo_existed=false" >> "${OUTPUT}"
+echo "first_ci_pending=${GATE_ACTIONS}" >> "${OUTPUT}"

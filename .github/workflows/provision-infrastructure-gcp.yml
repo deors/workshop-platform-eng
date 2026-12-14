@@ -659,6 +659,10 @@ jobs:
   #    identity binding still run (they're idempotent). The bootstrap issue,
   #    CI observation and final comment are only emitted on first creation.
   #
+  #    Actions stays disabled on a new repo until `observe-ci` starts its first
+  #    CI run, so no run deploys before the environments and the cloud identity
+  #    are configured, and a pinned template ref yields a single run.
+  #
   #    Requires a PAT with `repo` + `workflow` + `admin:repo_hook` scopes (or a
   #    GitHub App installation token) exposed as the `GH_PAT` repository secret.
   #    The default GITHUB_TOKEN is scoped to this repo only and cannot create
@@ -670,9 +674,9 @@ jobs:
     if: needs.resolve-inputs.outputs.with_app_repo == 'true'
     runs-on: ubuntu-latest
     outputs:
-      repo_existed: ${{ steps.create.outputs.repo_existed }}
-      repo_full:    ${{ needs.resolve-inputs.outputs.app_repo_full }}
-      created_at:   ${{ steps.create.outputs.created_at }}
+      repo_existed:     ${{ steps.create.outputs.repo_existed }}
+      repo_full:        ${{ needs.resolve-inputs.outputs.app_repo_full }}
+      first_ci_pending: ${{ steps.create.outputs.first_ci_pending }}
     steps:
       - name: Checkout (for helper scripts)
         uses: actions/checkout@v6
@@ -690,6 +694,7 @@ jobs:
           # Strategy 1 (public package) by default; private repos need
           # Strategy 2 or 3, see the template README file.
           PRIVATE:      'false'
+          GATE_ACTIONS: 'true'
         run: scripts/create-repo-from-template.sh
 
       - name: Allow workflows to write packages
@@ -707,10 +712,14 @@ jobs:
         env:
           REPO_FULL: ${{ needs.resolve-inputs.outputs.app_repo_full }}
           EXISTED:   ${{ steps.create.outputs.repo_existed }}
+          PENDING:   ${{ steps.create.outputs.first_ci_pending }}
         run: |
           {
             echo "## Application repository"
-            if [[ "$EXISTED" == "true" ]]; then
+            if [[ "$EXISTED" == "true" && "$PENDING" == "true" ]]; then
+              echo ""
+              echo "[\`$REPO_FULL\`](https://github.com/$REPO_FULL) already existed without its first CI run — environment configuration will be reconciled, then the first CI run started."
+            elif [[ "$EXISTED" == "true" ]]; then
               echo ""
               echo "[\`$REPO_FULL\`](https://github.com/$REPO_FULL) already existed — environment configuration will be reconciled, CI observation skipped."
             else
@@ -742,7 +751,7 @@ jobs:
           GCP_REGION:        ${{ needs.resolve-inputs.outputs.gcp_region }}
           APP_TEMPLATE:      ${{ needs.resolve-inputs.outputs.app_template_repo }}
           APP_REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
-          REPO_EXISTED:      ${{ needs.create-app-repo.outputs.repo_existed }}
+          REPO_EXISTED:      ${{ needs.create-app-repo.outputs.first_ci_pending != 'true' }}
           PROVISION_URL:     ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
@@ -1061,23 +1070,25 @@ jobs:
           fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 16. Observe the CI run that template-generation auto-triggered.
+  # 16. Start the first CI run of a new app repo and observe it.
   #
-  #     When a repo is created from a template, GitHub pushes the initial
-  #     commit to `main` and any `on: push` workflows fire automatically. So
-  #     we don't dispatch CI ourselves — we just find that auto-run, watch it
-  #     to completion, and propagate its conclusion as this job's status.
+  #     `create-app-repo` leaves Actions disabled, so the run starts only now,
+  #     after the environments and the cloud identity are configured. This job
+  #     enables Actions, dispatches the CI workflow, watches that exact run to
+  #     completion, and propagates its conclusion as this job's status.
   #
-  #     Contract with the template repo: ci.yml runs build/test AND calls the
-  #     dev-deploy job as a reusable workflow inside the same run. A single
-  #     `success` conclusion means "build + test + dev deploy all passed".
+  #     Contract with the template repo: ci.yml accepts `workflow_dispatch`,
+  #     runs build/test AND calls the dev-deploy job as a reusable workflow
+  #     inside the same run. A single `success` conclusion means "build + test
+  #     + dev deploy all passed".
   #
-  #     Skipped on re-runs: the auto-trigger only happens at creation time.
+  #     Skipped on reconcile runs, unless an earlier attempt stopped before the
+  #     first CI run (Actions still disabled, no run yet).
   # ────────────────────────────────────────────────────────────────────────────
   observe-ci:
     name: Observe CI in app repo
     needs: [resolve-inputs, create-app-repo, configure-environments, configure-workload-identity]
-    if: needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-app-repo.outputs.repo_existed == 'false'
+    if: needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-app-repo.outputs.first_ci_pending == 'true'
     runs-on: ubuntu-latest
     outputs:
       ci_run_id:     ${{ steps.ci.outputs.ci_run_id }}
@@ -1087,17 +1098,27 @@ jobs:
       - name: Checkout (for helper scripts)
         uses: actions/checkout@v6
 
+      - name: Start CI run
+        id: start
+        env:
+          GH_TOKEN:      ${{ secrets.GH_PAT }}
+          REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
+          WORKFLOW_FILE: ${{ needs.resolve-inputs.outputs.ci_workflow_file }}
+        run: scripts/start-first-ci.sh
+
       - name: Watch CI run (build + test + dev deploy)
         id: ci
         env:
           GH_TOKEN:      ${{ secrets.GH_PAT }}
           REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
           WORKFLOW_FILE: ${{ needs.resolve-inputs.outputs.ci_workflow_file }}
-          SINCE:         ${{ needs.create-app-repo.outputs.created_at }}
+          RUN_ID:        ${{ steps.start.outputs.run_id }}
+          SINCE:         ${{ steps.start.outputs.dispatched_at }}
         run: |
           bash scripts/watch-run.sh \
             --repo        "$REPO_FULL" \
             --workflow    "$WORKFLOW_FILE" \
+            --run-id      "$RUN_ID" \
             --since       "$SINCE" \
             --output-key  ci \
             --timeout-min 20
@@ -1112,7 +1133,7 @@ jobs:
           CI_CONCLUSION: ${{ steps.ci.outputs.ci_conclusion }}
         run: |
           if [[ "$CI_CONCLUSION" == "error" ]]; then
-            echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the app repo's Actions tab} shows the run's actual state"
+            echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the Actions tab of the app repo} shows the run's actual state"
             exit 1
           fi
           if [[ "$CI_CONCLUSION" != "success" ]]; then
@@ -1156,7 +1177,7 @@ jobs:
           REGION:          ${{ needs.resolve-inputs.outputs.gcp_region }}
           RUN_ID:          ${{ github.run_id }}
           RUN_URL:         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          REPO_EXISTED:    ${{ needs.create-app-repo.outputs.repo_existed }}
+          REPO_EXISTED:    ${{ needs.create-app-repo.outputs.first_ci_pending != 'true' }}
           INFRA_ISSUE_URL: ${{ needs.create-infra-issue.outputs.infra_issue_url }}
           ENV_RESULT:      ${{ needs.configure-environments.result }}
           IDENTITY_LABEL:  Workload identity bindings
