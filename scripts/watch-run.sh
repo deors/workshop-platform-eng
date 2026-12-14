@@ -17,7 +17,11 @@
 # Outputs (appended to $GITHUB_OUTPUT when set):
 #   <output-key>_run_id=<id>     (empty if no run was found)
 #   <output-key>_run_url=<url>
-#   <output-key>_conclusion=<success|failure|cancelled|timed_out|skipped|unknown|not_found>
+#   <output-key>_conclusion=<success|failure|cancelled|timed_out|skipped|unknown|not_found|error>
+#
+# `not_found` means no matching run appeared before the timeout; `error` means
+# a GitHub API call failed (token, rate limit, network) or the watch ended
+# without the run completing — the ::error:: annotation carries the message.
 #
 # Exit code: always 0 — the conclusion field signals what happened. Callers
 # decide whether to fail based on that.
@@ -51,19 +55,34 @@ emit() {
   echo "  ${OUT_KEY}_$1=$2"
 }
 
+# fail_with <message> — report an API/watch failure and stop.
+fail_with() {
+  echo "::error::$(tr '\n' ' ' <<<"$1")"
+  if [[ -z "${URL:-}" ]]; then
+    emit run_id  ""
+    emit run_url ""
+  fi
+  emit conclusion "error"
+  exit 0
+}
+
 # ── Find the run ──────────────────────────────────────────────────────────────
 echo "Looking for run in ${REPO} created since ${SINCE}…"
 RUN_ID=""
+ERR_FILE=$(mktemp)
+trap 'rm -f "$ERR_FILE"' EXIT
 DEADLINE=$(( $(date +%s) + TIMEOUT_MIN * 60 ))
 
 while [[ $(date +%s) -lt $DEADLINE ]]; do
   if [[ -n "$WORKFLOW" ]]; then
     RUN_ID=$(gh run list -R "$REPO" --workflow "$WORKFLOW" --created ">${SINCE}" \
-              --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
+              --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>"$ERR_FILE") \
+      || fail_with "Could not list runs in ${REPO}: $(cat "$ERR_FILE")"
   else
     RUN_ID=$(gh run list -R "$REPO" --created ">${SINCE}" --limit 20 \
               --json databaseId,name,workflowName \
-              --jq "map(select((.name // .workflowName) | test(\"${NAME_PATTERN}\"; \"i\"))) | .[0].databaseId // empty" 2>/dev/null || true)
+              --jq "map(select((.name // .workflowName) | test(\"${NAME_PATTERN}\"; \"i\"))) | .[0].databaseId // empty" 2>"$ERR_FILE") \
+      || fail_with "Could not list runs in ${REPO}: $(cat "$ERR_FILE")"
   fi
   [[ -n "$RUN_ID" ]] && break
   sleep 5
@@ -83,14 +102,18 @@ emit run_id  "$RUN_ID"
 emit run_url "$URL"
 
 # ── Wait for completion ───────────────────────────────────────────────────────
-gh run watch "$RUN_ID" -R "$REPO" --exit-status >/dev/null 2>&1 || true
+# `--exit-status` makes a failed run exit non-zero too, so the watch's own exit
+# code says nothing; the run's status afterwards decides.
+WATCH_ERR=$(gh run watch "$RUN_ID" -R "$REPO" --exit-status 2>&1 >/dev/null) || true
 
-# The `// "unknown"` jq fallback only covers a run with a null conclusion. If the
-# call itself fails — transient API error, revoked token, deleted run — the
-# substitution yields an EMPTY string, and `conclusion` would be emitted as ""
-# instead of one of the documented values. Callers translate that field into a
-# pass/fail decision, so an empty value has no defined meaning. Default it.
-CONCLUSION=$(gh run view "$RUN_ID" -R "$REPO" --json conclusion --jq '.conclusion // "unknown"' 2>/dev/null) || CONCLUSION=""
+STATE=$(gh run view "$RUN_ID" -R "$REPO" --json status,conclusion \
+          --jq '"\(.status) \(.conclusion // "unknown")"' 2>"$ERR_FILE") \
+  || fail_with "Could not read run #${RUN_ID} in ${REPO}: $(cat "$ERR_FILE")"
+read -r STATUS CONCLUSION <<<"$STATE"
+
+if [[ "$STATUS" != "completed" ]]; then
+  fail_with "Watching run #${RUN_ID} ended while it was still '${STATUS}': ${WATCH_ERR:-no error output}"
+fi
 CONCLUSION="${CONCLUSION:-unknown}"
 echo "Conclusion: ${CONCLUSION}"
 emit conclusion "$CONCLUSION"
