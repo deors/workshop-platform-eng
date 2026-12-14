@@ -427,9 +427,9 @@ jobs:
 
   # ────────────────────────────────────────────────────────────────────────────
   # 4. Open a per-run tracking issue in the infrastructure repository.
-  #     Created right after the infra repo is available (new or existing). A
-  #     follow-up comment with the full infrastructure summary (plan results,
-  #     verify counts) is posted by comment-infra-issue after apply + verify.
+  #     Created right after the infra repo is available (new or existing).
+  #     comment-infra-issue posts the outcome of the run as a follow-up
+  #     comment at the end of every run, whatever its result.
   # ────────────────────────────────────────────────────────────────────────────
   create-infra-issue:
     name: Create infra repo issue
@@ -474,7 +474,7 @@ jobs:
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo
-            echo "_Infrastructure apply and verify results will be added in a follow-up comment._"
+            echo "_The outcome of this run — plan, apply and verify results, or the stage that did not succeed — will be added in a follow-up comment._"
           } > /tmp/infra-issue-body.md
 
           # Run type, application, cloud, environments, date and run number:
@@ -1012,7 +1012,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────────────────
   # 12. Per-run tracking issue in the application repository. Covers only
   #     app-specific outcomes: whether the repo was created or already existed,
-  #     and (via a follow-up comment from finalize) env config and CI/CD results.
+  #     and (via a follow-up comment at the end of every run) its outcome.
   #     Infrastructure details are tracked separately in the infra repo issue.
   # ────────────────────────────────────────────────────────────────────────────
   create-run-issue:
@@ -1059,7 +1059,7 @@ jobs:
             echo
             echo "Environments in scope: ${ENV_LIST}"
             echo
-            echo "_Environment settings, CI/CD details, and a run summary will be added in a follow-up comment._"
+            echo "_The outcome of this run — environment settings, CI/CD details, or the stage that did not succeed — will be added in a follow-up comment._"
           } > /tmp/app-issue-body.md
 
           # Run type, application, cloud, environments, date and run number:
@@ -1083,18 +1083,29 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 13. Comment on the infra repo issue with the full infrastructure summary:
-  #      per-env tofu plan results, verification test counts, and whether
-  #      this run was a provision or reconcile. Runs after apply + verify.
+  # 13. Comment on the infra repo issue with the outcome of the run, whatever
+  #     its result: per-environment status from the plan, apply and verify
+  #     jobs, plan results and verification counts, and on a run that did not
+  #     succeed the stage results and the next step. Runs after every other
+  #     job so the outcome covers the application phase too. A missing plan
+  #     or verification artifact is reported as unavailable.
   # ────────────────────────────────────────────────────────────────────────────
   comment-infra-issue:
     name: Comment on infra issue
-    needs: [resolve-inputs, create-infra-repo, create-infra-issue, apply, verify]
+    needs: [resolve-inputs, create-infra-repo, create-infra-issue, verify, create-run-issue, configure-environments, configure-federated-credentials, observe-ci]
+    if: always() && needs.create-infra-issue.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions:  read   # job results of this run
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+
       # One download step per env — same artifact naming pattern as plan/verify.
       - name: Download plan artifact (dev)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'dev')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: tfplan-azure-${{ needs.resolve-inputs.outputs.app_name }}-dev
@@ -1102,6 +1113,7 @@ jobs:
 
       - name: Download plan artifact (staging)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'staging')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: tfplan-azure-${{ needs.resolve-inputs.outputs.app_name }}-staging
@@ -1109,6 +1121,7 @@ jobs:
 
       - name: Download plan artifact (prod)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'prod')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: tfplan-azure-${{ needs.resolve-inputs.outputs.app_name }}-prod
@@ -1116,6 +1129,7 @@ jobs:
 
       - name: Download verify summary (dev)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'dev')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: verify-azure-dev
@@ -1123,6 +1137,7 @@ jobs:
 
       - name: Download verify summary (staging)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'staging')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: verify-azure-staging
@@ -1130,98 +1145,32 @@ jobs:
 
       - name: Download verify summary (prod)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'prod')
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: verify-azure-prod
           path: verify/prod
 
-      - name: Inspect downloaded artifacts
-        run: |
-          echo "::group::plans/ tree"
-          find plans -maxdepth 3 -print | head -50
-          echo "::endgroup::"
-          echo "::group::verify/ tree"
-          find verify -maxdepth 3 -print | head -50
-          echo "::endgroup::"
+      - name: Build infra issue comment
+        env:
+          GH_TOKEN:           ${{ github.token }}
+          CLOUD:              Azure
+          REGION:             ${{ needs.resolve-inputs.outputs.azure_region }}
+          RUN_ID:             ${{ github.run_id }}
+          RUN_URL:            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
+          INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
+          APP_ISSUE_URL:      ${{ needs.create-run-issue.outputs.issue_url }}
+          CI_CONCLUSION:      ${{ needs.observe-ci.outputs.ci_conclusion }}
+          CI_RUN_URL:         ${{ needs.observe-ci.outputs.ci_run_url }}
+        run: scripts/run-outcome.sh infra-comment > /tmp/infra-comment.md
 
-      - name: Build and post infra issue comment
+      - name: Post infra issue comment
         env:
           GH_TOKEN:           ${{ secrets.GH_PAT }}
-          ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
           INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
-          INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
           INFRA_ISSUE_NUMBER: ${{ needs.create-infra-issue.outputs.infra_issue_number }}
-          AZURE_REGION:       ${{ needs.resolve-inputs.outputs.azure_region }}
-          PROVISION_URL:      ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
-
-          STATUSES=""
-          TOTAL_ADD=0; TOTAL_CHANGE=0; TOTAL_DESTROY=0
-          TOTAL_PASS=0; TOTAL_FAIL=0
-          for env in $ENVS; do
-            PLAN_FILE="plans/${env}/plan-output.txt"
-            if [[ ! -f "$PLAN_FILE" ]]; then
-              STATUSES+="- \`${env}\` — plan output not available"$'\n'
-            elif grep -qE "^No changes\." "$PLAN_FILE"; then
-              STATUSES+="- \`${env}\` — **no changes** (already up-to-date)"$'\n'
-            else
-              PLAN_LINE=$(grep -E "^Plan: " "$PLAN_FILE" | tail -1 || true)
-              ADD=$(   grep -oE "[0-9]+ to add"     <<<"$PLAN_LINE" | grep -oE "^[0-9]+" || echo 0)
-              CHANGE=$(grep -oE "[0-9]+ to change"  <<<"$PLAN_LINE" | grep -oE "^[0-9]+" || echo 0)
-              DESTROY=$(grep -oE "[0-9]+ to destroy" <<<"$PLAN_LINE" | grep -oE "^[0-9]+" || echo 0)
-              TOTAL_ADD=$((TOTAL_ADD + ADD))
-              TOTAL_CHANGE=$((TOTAL_CHANGE + CHANGE))
-              TOTAL_DESTROY=$((TOTAL_DESTROY + DESTROY))
-              if   [[ "$ADD" -gt 0 && "$CHANGE" -eq 0 && "$DESTROY" -eq 0 ]]; then
-                STATUSES+="- \`${env}\` — **created** (${ADD} resources added)"$'\n'
-              elif [[ "$ADD" -eq 0 && "$CHANGE" -gt 0 && "$DESTROY" -eq 0 ]]; then
-                STATUSES+="- \`${env}\` — **refreshed** (${CHANGE} resources updated)"$'\n'
-              elif [[ "$ADD" -eq 0 && "$CHANGE" -eq 0 && "$DESTROY" -eq 0 ]]; then
-                STATUSES+="- \`${env}\` — **no changes**"$'\n'
-              else
-                STATUSES+="- \`${env}\` — applied (${ADD} added, ${CHANGE} changed, ${DESTROY} destroyed)"$'\n'
-              fi
-            fi
-
-            VERIFY_FILE="verify/${env}/verify-summary.txt"
-            if [[ -f "$VERIFY_FILE" ]]; then
-              ENV_PASS=$(grep -oE '^passed=[0-9]+' "$VERIFY_FILE" | cut -d= -f2 || echo 0)
-              ENV_FAIL=$(grep -oE '^failed=[0-9]+' "$VERIFY_FILE" | cut -d= -f2 || echo 0)
-              TOTAL_PASS=$((TOTAL_PASS + ENV_PASS))
-              TOTAL_FAIL=$((TOTAL_FAIL + ENV_FAIL))
-            fi
-          done
-
-          if [[ "$INFRA_REPO_EXISTED" == "false" ]]; then
-            HEADING="Provision run summary"
-            CLOSING="Infrastructure provisioned and verified. The infra repo is the canonical source of truth — any changes committed there will be applied on the next provision run."
-          else
-            HEADING="Reconcile run summary"
-            CLOSING="Infrastructure reconciled against the current canonical contents of the infra repo. Resources were adjusted as needed; the deployed application is preserved across reconcile runs."
-          fi
-
-          {
-            echo "## ${HEADING}"
-            echo
-            echo "| Stage | Result |"
-            echo "|---|---|"
-            echo "| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
-            echo "| Cloud / region | Azure · \`${AZURE_REGION}\` |"
-            echo "| Resources changed | + ${TOTAL_ADD} · ~ ${TOTAL_CHANGE} · - ${TOTAL_DESTROY} |"
-            echo "| Verification tests | passed ${TOTAL_PASS} · failed ${TOTAL_FAIL} |"
-            echo
-            echo "## Environment status"
-            echo
-            printf '%s' "${STATUSES}"
-            echo
-            echo "${CLOSING}"
-          } > /tmp/infra-comment.md
-
-          # Comment on the per-run issue in the infra repo
-          if [[ -n "$INFRA_ISSUE_NUMBER" ]]; then
-            gh issue comment "$INFRA_ISSUE_NUMBER" -R "$INFRA_REPO_FULL" --body-file /tmp/infra-comment.md
-          fi
+        run: gh issue comment "$INFRA_ISSUE_NUMBER" -R "$INFRA_REPO_FULL" --body-file /tmp/infra-comment.md
 
   # ────────────────────────────────────────────────────────────────────────────
   # 14. Configure GitHub Environments and variables — one job per environment.
@@ -1477,21 +1426,26 @@ jobs:
           echo "CI run #${CI_RUN_ID} succeeded: ${CI_RUN_URL}"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 17. Comment on the app repo issue with the app-specific run summary:
-  #     env config result, federated credentials, CI/CD run. Waits for
-  #     configure-environments and configure-federated-credentials so their
-  #     results are available even on reconcile runs (where observe-ci is
-  #     skipped and would not transitively hold for those jobs).
+  # 17. Comment on the app repo issue with the outcome of the run, whatever
+  #     its result: env config, cloud identity and CI/CD results, a link to
+  #     the infra repo issue, and on a run that did not succeed the stage
+  #     results and the next step. Waits for configure-environments and
+  #     configure-federated-credentials so their results are available even on
+  #     reconcile runs (where observe-ci is skipped).
   # ────────────────────────────────────────────────────────────────────────────
   comment-app-issue:
     name: Comment on app issue
-    needs: [resolve-inputs, create-app-repo, create-run-issue, configure-environments, configure-federated-credentials, observe-ci]
-    # Always runs regardless of whether observe-ci was skipped (reconcile runs).
-    if: always() && needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-run-issue.result == 'success'
+    needs: [resolve-inputs, create-app-repo, create-infra-issue, create-run-issue, configure-environments, configure-federated-credentials, observe-ci]
+    if: always() && needs.create-run-issue.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions:  read   # job results of this run
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+
       - name: Download access summaries
-        if: always()
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
@@ -1499,92 +1453,48 @@ jobs:
           path:           access
           merge-multiple: true
 
-      - name: Build and post app issue comment
+      - name: Build app issue comment
         env:
-          GH_TOKEN:      ${{ secrets.GH_PAT }}
-          REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
-          REPO_EXISTED:  ${{ needs.create-app-repo.outputs.repo_existed }}
-          ISSUE_NUMBER:  ${{ needs.create-run-issue.outputs.issue_number }}
-          PROVISION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          CI_RUN_ID:     ${{ needs.observe-ci.outputs.ci_run_id }}
-          CI_RUN_URL:    ${{ needs.observe-ci.outputs.ci_run_url }}
-          CI_CONCLUSION: ${{ needs.observe-ci.outputs.ci_conclusion }}
-          ENV_RESULT:    ${{ needs.configure-environments.result }}
-          CRED_RESULT:   ${{ needs.configure-federated-credentials.result }}
-        run: |
-          fmt() {
-            local url="$1" status="$2"
-            if [[ -n "$url" ]]; then
-              echo "[\`$status\`]($url)"
-            else
-              echo "\`${status:-not run}\`"
-            fi
-          }
+          GH_TOKEN:        ${{ github.token }}
+          CLOUD:           Azure
+          REGION:          ${{ needs.resolve-inputs.outputs.azure_region }}
+          RUN_ID:          ${{ github.run_id }}
+          RUN_URL:         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_EXISTED:    ${{ needs.create-app-repo.outputs.repo_existed }}
+          INFRA_ISSUE_URL: ${{ needs.create-infra-issue.outputs.infra_issue_url }}
+          ENV_RESULT:      ${{ needs.configure-environments.result }}
+          IDENTITY_LABEL:  Federated credentials
+          IDENTITY_RESULT: ${{ needs.configure-federated-credentials.result }}
+          CI_RUN_ID:       ${{ needs.observe-ci.outputs.ci_run_id }}
+          CI_RUN_URL:      ${{ needs.observe-ci.outputs.ci_run_url }}
+          CI_CONCLUSION:   ${{ needs.observe-ci.outputs.ci_conclusion }}
+        run: scripts/run-outcome.sh app-comment > /tmp/app-comment.md
 
-          PROV_ROW="| Provisioning | [#${{ github.run_id }}]($PROVISION_URL) |"
-          ENV_ROW="| Environment settings/secrets | \`${ENV_RESULT:-unknown}\` |"
-          CRED_ROW="| Federated credentials | \`${CRED_RESULT:-unknown}\` |"
-
-          if [[ "$REPO_EXISTED" == "false" ]]; then
-            HEADING="Bootstrap run summary"
-            CI_ROW="| CI + dev deploy (app repo) | $(fmt "$CI_RUN_URL" "${CI_CONCLUSION:-skipped}")${CI_RUN_ID:+ (run #${CI_RUN_ID})} |"
-            ROWS=$(printf '%s\n%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$CRED_ROW" "$CI_ROW")
-            if [[ "$CI_CONCLUSION" == "error" ]]; then
-              CLOSING="⚠️ The platform could not observe the CI run (conclusion: \`error\`): a GitHub API call failed — see the platform run's \`observe-ci\` job for the message. The CI run itself may still succeed; check ${CI_RUN_URL:-the app repo's Actions tab} for its actual result."
-            elif [[ "$CI_CONCLUSION" == "success" ]]; then
-              CLOSING="The application repository is now ready for development. Its README is still the template's — replace it with your application's. Every push to \`main\` runs CI and, on success, deploys to dev."
-            else
-              CI_LINK="${CI_RUN_URL:-the CI run}"
-              CLOSING="⚠️ The CI run did not succeed (conclusion: \`${CI_CONCLUSION:-unknown}\`). Investigate ${CI_LINK} and fix the failures before iterating on the application — pushes to \`main\` will keep failing until the issue is resolved. Re-run CI from the app repo's Actions tab once fixed; this platform run does not need to be re-invoked."
-            fi
-          else
-            HEADING="Reconcile run summary"
-            ROWS=$(printf '%s\n%s\n%s' "$PROV_ROW" "$ENV_ROW" "$CRED_ROW")
-            CLOSING="Requested environment(s) reconciled. Environment settings and federated credentials have been updated. If you need a fresh deploy, run the CI workflow from the app repo's Actions tab."
-          fi
-
-          {
-            echo "## ${HEADING}"
-            echo
-            echo "| Stage | Result |"
-            echo "|---|---|"
-            printf '%s\n' "${ROWS}"
-            echo
-            echo "${CLOSING}"
-          } > /tmp/app-comment.md
-
-          # Per-environment access blocks written by the apply jobs (never
-          # secret values).
-          if compgen -G "access/access-summary-*.md" >/dev/null; then
-            {
-              echo
-              echo "## Access"
-              echo
-              for ENV in dev staging prod; do
-                F="access/access-summary-${ENV}.md"
-                if [[ -f "$F" ]]; then cat "$F"; fi
-              done
-            } >> /tmp/app-comment.md
-          fi
-
-          # Comment on the per-run issue in the app repo
-          if [[ -n "$ISSUE_NUMBER" ]]; then
-            gh issue comment "$ISSUE_NUMBER" -R "$REPO_FULL" --body-file /tmp/app-comment.md
-          fi
+      - name: Post app issue comment
+        env:
+          GH_TOKEN:     ${{ secrets.GH_PAT }}
+          REPO_FULL:    ${{ needs.create-app-repo.outputs.repo_full }}
+          ISSUE_NUMBER: ${{ needs.create-run-issue.outputs.issue_number }}
+        run: gh issue comment "$ISSUE_NUMBER" -R "$REPO_FULL" --body-file /tmp/app-comment.md
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 18. Write the consolidated platform-side step summary once both issue
-  #     comments have been posted. Links out to the per-repo issues where the
-  #     full run details live.
+  # 18. Platform-side Run report, the last job of every run whatever its
+  #     result: overall result, first stage that did not succeed, every
+  #     stage's outcome, links to the tracking issues and the access details.
   # ────────────────────────────────────────────────────────────────────────────
   final-summary:
     name: Run report
-    needs: [create-run-issue, create-infra-issue, comment-app-issue, comment-infra-issue]
-    if: always() && needs.comment-infra-issue.result != 'cancelled'
+    needs: [resolve-inputs, create-run-issue, create-infra-issue, comment-app-issue, comment-infra-issue]
+    if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions:  read   # job results of this run
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+
       - name: Download access summaries
-        if: always()
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
@@ -1594,30 +1504,11 @@ jobs:
 
       - name: Write step summary
         env:
-          PROVISION_URL:   ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN:        ${{ github.token }}
+          CLOUD:           Azure
+          REGION:          ${{ needs.resolve-inputs.outputs.azure_region || 'n/a' }}
+          RUN_ID:          ${{ github.run_id }}
+          RUN_URL:         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           APP_ISSUE_URL:   ${{ needs.create-run-issue.outputs.issue_url }}
           INFRA_ISSUE_URL: ${{ needs.create-infra-issue.outputs.infra_issue_url }}
-        run: |
-          {
-            echo "## Provision Infrastructure (Azure) — run complete"
-            echo
-            echo "| | |"
-            echo "|---|---|"
-            echo "| Provisioning run | [#${{ github.run_id }}]($PROVISION_URL) |"
-            if [[ -n "$APP_ISSUE_URL" ]];   then echo "| App repo issue   | $APP_ISSUE_URL |";   fi
-            if [[ -n "$INFRA_ISSUE_URL" ]]; then echo "| Infra repo issue | $INFRA_ISSUE_URL |"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # Per-environment access blocks written by the apply jobs (never
-          # secret values).
-          if compgen -G "access/access-summary-*.md" >/dev/null; then
-            {
-              echo
-              echo "## Access"
-              echo
-              for ENV in dev staging prod; do
-                F="access/access-summary-${ENV}.md"
-                if [[ -f "$F" ]]; then cat "$F"; fi
-              done
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: scripts/run-outcome.sh report >> "$GITHUB_STEP_SUMMARY"

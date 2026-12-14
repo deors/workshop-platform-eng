@@ -511,9 +511,9 @@ Create run issue                  ✓ per-run tracking issue opened             
 Configure env · {env}             ✓ GitHub Environment + variables set          (app phase)
 Federated credential · {env}      ✓ AAD subject registered on the SP            (app phase)
 Observe CI in app repo            ✓ CI watched, build+test+dev-deploy succeeded (app phase, first run only)
-Comment on app issue              ✓ summary posted as issue comment             (app phase)
-Comment on infra issue            ✓ plan + verify results posted to infra issue
-Run report                        ✓ links to the issues + per-environment access details (URL, test identity, credential commands)
+Comment on app issue              ✓ run outcome posted to the app issue         (app phase, also on failure)
+Comment on infra issue            ✓ run outcome (plan, apply, verify) posted to the infra issue, also on failure
+Run report                        ✓ run result + per-stage outcome, links to the issues, per-environment access details (URL, test identity, credential commands)
 ```
 
 The exact storage account name shows up in the `bootstrap-tfstate` job logs as
@@ -546,6 +546,13 @@ registers the per-env federated credentials on the platform SP, observes the
 auto-triggered CI in the new repo, and posts a summary comment on the per-run
 tracking issue. When `app_template_repo` is omitted, all of those steps are
 skipped and only the infra issue and final summary are written.
+
+Every tracking issue a run opens receives an outcome comment, whatever the
+run's result. On a run that did not succeed it names the first stage that
+did not succeed, lists every stage's result and asks the application team
+to contact the platform team with the run link; on success it asks them to
+verify on their side. The two issues of a run link to each other. The
+platform never closes them: the application team does.
 
 ---
 
