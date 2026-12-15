@@ -30,6 +30,10 @@ on:
         description: "Client ID of the Azure service principal / managed identity used for OIDC login (optional — falls back to the PROVISION_AZURE_CLIENT_ID repository variable)"
         type: string
         required: false
+      azure_region:
+        description: "Azure region the application was provisioned in (optional — falls back to the PROVISION_AZURE_REGION repository variable)"
+        type: string
+        required: false
       confirmation_app_name:
         description: Repeat the exact application name to confirm destructive deletion
         type: string
@@ -62,6 +66,7 @@ jobs:
       azure_tenant_id:       ${{ steps.validate.outputs.azure_tenant_id }}
       azure_subscription_id: ${{ steps.validate.outputs.azure_subscription_id }}
       azure_client_id:       ${{ steps.validate.outputs.azure_client_id }}
+      azure_region:          ${{ steps.validate.outputs.azure_region }}
     steps:
       - name: Validate inputs
         id: validate
@@ -73,9 +78,11 @@ jobs:
           WD_TENANT_ID:          ${{ github.event.inputs.azure_tenant_id }}
           WD_SUB_ID:             ${{ github.event.inputs.azure_subscription_id }}
           WD_CLIENT_ID:          ${{ github.event.inputs.azure_client_id }}
+          WD_REGION:             ${{ github.event.inputs.azure_region }}
           VAR_TENANT_ID:         ${{ vars.PROVISION_AZURE_TENANT_ID }}
           VAR_SUB_ID:            ${{ vars.PROVISION_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT_ID:         ${{ vars.PROVISION_AZURE_CLIENT_ID }}
+          VAR_REGION:            ${{ vars.PROVISION_AZURE_REGION }}
         run: |
           set -euo pipefail
 
@@ -85,11 +92,13 @@ jobs:
           AZURE_TENANT_ID="${WD_TENANT_ID:-$VAR_TENANT_ID}"
           AZURE_SUBSCRIPTION_ID="${WD_SUB_ID:-$VAR_SUB_ID}"
           AZURE_CLIENT_ID="${WD_CLIENT_ID:-$VAR_CLIENT_ID}"
+          AZURE_REGION="${WD_REGION:-$VAR_REGION}"
 
           MISSING_CLOUD=()
           [[ -z "$AZURE_TENANT_ID"       ]] && MISSING_CLOUD+=("azure_tenant_id|PROVISION_AZURE_TENANT_ID")
           [[ -z "$AZURE_SUBSCRIPTION_ID" ]] && MISSING_CLOUD+=("azure_subscription_id|PROVISION_AZURE_SUBSCRIPTION_ID")
           [[ -z "$AZURE_CLIENT_ID"       ]] && MISSING_CLOUD+=("azure_client_id|PROVISION_AZURE_CLIENT_ID")
+          [[ -z "$AZURE_REGION"          ]] && MISSING_CLOUD+=("azure_region|PROVISION_AZURE_REGION")
           if [[ ${#MISSING_CLOUD[@]} -gt 0 ]]; then
             for M in "${MISSING_CLOUD[@]}"; do
               IFS='|' read -r IN VAR <<<"$M"
@@ -137,6 +146,7 @@ jobs:
             echo "azure_tenant_id=$AZURE_TENANT_ID"
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
+            echo "azure_region=$AZURE_REGION"
           } >> "$GITHUB_OUTPUT"
 
   # One environment at a time (max-parallel: 1). Serialising is not just
@@ -160,6 +170,7 @@ jobs:
       azure_tenant_id:           ${{ needs.validate.outputs.azure_tenant_id }}
       azure_subscription_id:     ${{ needs.validate.outputs.azure_subscription_id }}
       azure_client_id:           ${{ needs.validate.outputs.azure_client_id }}
+      azure_region:              ${{ needs.validate.outputs.azure_region }}
       wait_for_completion:       ${{ needs.validate.outputs.wait_for_completion }}
     secrets: inherit
 

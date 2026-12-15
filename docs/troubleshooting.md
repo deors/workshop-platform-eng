@@ -322,6 +322,24 @@ by the provision workflow **in the same run**. Two causes:
 Private repositories need a plan that includes artifact attestations; the
 public platform repository does not.
 
+### Azure — teardown `OpenTofu destroy` fails or reports `Incomplete (N left in state)`
+
+The Azure teardown first runs `tofu destroy` against the environment's state,
+as the platform identity, and retries it once. When it still fails, the
+resource group is deleted anyway and the GitHub Environment and OIDC cleanup
+still run, but the run ends failed and the environment's state blob is
+**kept**: it lists the resources that may remain outside the group, such as
+app registrations, DNS records in the zone's resource group, or access
+policies on another vault. The destroy job's log lists them.
+
+Fix the cause shown in the log, then re-run the failed jobs: the destroy works
+from the kept state and removes what is left. Once it completes, the state
+blob is removed as usual.
+
+`Skipped (infra repo not found)` means the infrastructure repository was
+deleted before the teardown; the group is still deleted, but resources outside
+it are not. Delete repositories only after the teardown has finished.
+
 ### Azure — `Delete resource group` fails with `deletion … failed after N min: …ResourceGroupDeletionBlocked…`
 
 The teardown's wait watches the deletion's outcome, not only whether the
@@ -336,6 +354,16 @@ Fix: recreate a resource with the **same name and type** in that group (a
 minimal one is enough), then delete it explicitly; the index entry is
 refreshed and a re-run of the teardown completes. If the message names a
 resource lock instead, remove the lock and re-run.
+
+An App Service plan that still counts a site that no longer exists is handled
+by the teardown itself: before deleting the group, and again if the deletion
+stops, the job looks for a plan whose site count is above zero with no web app
+on it, changes its SKU (which resets the count), deletes the plan and requests
+the group deletion once more. The run log shows it as a warning naming the
+plan. If the same plan is still reported afterwards, run
+`az appservice plan update --ids <plan id> --sku B1` and
+`az appservice plan delete --ids <plan id> --yes` by hand, then re-run the
+failed job.
 
 Long deletions on their own are not a failure mode any more: the wait
 re-authenticates to Azure every 30 minutes with a fresh OIDC token
