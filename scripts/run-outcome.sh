@@ -34,7 +34,7 @@
 #   ENV_RESULT         result of the configure-environments job          (app-comment)
 #   IDENTITY_LABEL     name of the cloud identity stage, e.g. Federated credentials (app-comment)
 #   IDENTITY_RESULT    result of the cloud identity job                  (app-comment)
-#   CI_RUN_ID, CI_RUN_URL, CI_CONCLUSION  observed CI run, if any       (app-comment)
+#   CI_RUN_ID, CI_RUN_URL, CI_CONCLUSION  observed CI run, if any       (infra-comment, app-comment)
 #   ACCESS_DIR         holds access-summary-<env>.md   (default: access) (app-comment, report)
 #
 # Requires: jq; gh when JOBS_FILE is unset.
@@ -73,10 +73,23 @@ else
   EXCLUDE='["Run report", "Comment on infra issue", "Comment on app issue"]'
 fi
 
-# Completed jobs only, each split into stage ("Plan") and environment ("dev").
-# Matrix legs are named "<stage> · <env>", reusable-workflow jobs add
-# " / <inner job>"; a matrix that never expanded keeps its "${{ … }}" name.
-STAGES=$(jq -c --argjson exclude "$EXCLUDE" '
+# Pipeline order of the stages; stages not listed follow in API order.
+STAGE_ORDER='[
+  "Resolve inputs", "Preflight checks", "Create infrastructure repo",
+  "Create infra repo issue", "Checkov", "OpenTofu fmt check",
+  "Bootstrap tfstate storage", "Bootstrap tfstate bucket",
+  "Plan", "Apply", "Verify", "Create application repo", "Create app repo issue",
+  "Comment on infra issue", "Configure env",
+  "Federated credential", "OIDC trust", "Workload identity",
+  "Observe CI in app repo", "Comment on app issue"
+]'
+ENV_ORDER='["dev", "staging", "prod"]'
+
+# Completed jobs only, each split into stage ("Plan") and environment ("dev"),
+# in pipeline order. Matrix legs are named "<stage> · <env>", reusable-workflow
+# jobs add " / <inner job>"; a matrix that never expanded keeps its "${{ … }}"
+# name.
+STAGES=$(jq -c --argjson exclude "$EXCLUDE" --argjson order "$STAGE_ORDER" --argjson envs "$ENV_ORDER" '
   if . == null then null else
   [ .[]
     | select(.status == "completed")
@@ -88,7 +101,11 @@ STAGES=$(jq -c --argjson exclude "$EXCLUDE" '
         name: $base,
         conclusion: (.conclusion // "unknown"),
         completed_at: (.completed_at // "") }
-  ] end' <<<"$JOBS")
+  ]
+  | sort_by(
+      (.stage as $s | $order | index($s) // ($order | length)),
+      (.env as $e | $envs | index($e) // ($envs | length)))
+  end' <<<"$JOBS")
 
 JQ_DEFS='
   def bad: . as $c | ["success", "skipped", "neutral"] | index($c) | not;
@@ -112,12 +129,14 @@ else
     | if . == null then "" else "**\(.name)** (`\(.conclusion)`)" end' <<<"$STAGES")
 fi
 
-# A run whose only unsuccessful job is the observed CI run of the app repo
-# failed on the application's own code: the application team fixes it there.
+# A run whose only unsuccessful job is the observed CI run of the app repo,
+# and whose CI run itself did not succeed, failed on the application's own
+# code: the application team fixes it there. Any other observe-ci failure is
+# the platform's.
 CI_ONLY=false
 if [[ "$RESULT" == "failure" ]] && jq -e "$JQ_DEFS"'
      [ .[] | select(.conclusion | bad) | .name ] == ["Observe CI in app repo"]' <<<"$STAGES" >/dev/null \
-   && [[ "${CI_CONCLUSION:-}" != "error" ]]; then
+   && [[ -n "${CI_CONCLUSION:-}" && "$CI_CONCLUSION" != "success" && "$CI_CONCLUSION" != "error" ]]; then
   CI_ONLY=true
 fi
 
