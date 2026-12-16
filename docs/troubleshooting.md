@@ -278,6 +278,17 @@ directory-role admin (Global, Privileged Role, Cloud Application, or
 Application Administrator) — in a corporate tenant this is usually an internal
 request.
 
+### Azure — `Error due to concurrent requests being made to the tenant` on a federated credential
+
+Every provision and teardown adds or removes federated credentials on the same
+platform App Registration, and Entra ID refuses concurrent writes to one
+application with this error. The `Federated credential · <env>` job and the
+teardown's `Remove OIDC federated credential` step retry it up to five times
+with a growing, randomised delay, logging each retry as a warning. If a step
+still fails after the last attempt, many runs are writing at once: re-run the
+failed jobs once the others have finished. Any other error fails the step at
+once with the CLI's message.
+
 ### Azure — `Insufficient privileges to complete the operation` on `azuread_app_role_assignment` during apply
 
 The template assigns the environment's end-to-end test client to the

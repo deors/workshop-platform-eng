@@ -410,6 +410,11 @@ jobs:
     if: ${{ always() && needs.validate.result == 'success' && needs.delete-rg.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
       - name: Remove GitHub environment variables and environment
         env:
           GH_TOKEN:        ${{ secrets.GH_PAT }}
@@ -517,16 +522,19 @@ jobs:
           # '@' cannot appear in owner, repo or environment names, so the
           # rewrite cannot touch anything else.
           SUBJECT="repo:${APP_REPO_FULL}:environment:${TARGET_ENV}"
-          IDS=$(az ad app federated-credential list --id "$APP_ID" -o json 2>/dev/null \
-                  | jq -r --arg s "$SUBJECT" \
-                      '.[] | select(((.subject // "") | gsub("@[0-9]+"; "")) == $s) | .id' \
-                  || true)
-          if [[ -n "$IDS" ]]; then
-            while IFS= read -r fid; do
-              [[ -z "$fid" ]] && continue
-              az ad app federated-credential delete --id "$APP_ID" --federated-credential-id "$fid"
-            done <<< "$IDS"
+          source scripts/entra-retry.sh
+          LIST=$(entra_retry az ad app federated-credential list --id "$APP_ID" -o json)
+          IDS=$(jq -r --arg s "$SUBJECT" \
+                  '.[] | select(((.subject // "") | gsub("@[0-9]+"; "")) == $s) | .id' <<<"$LIST")
+          if [[ -z "$IDS" ]]; then
+            echo "No federated credential for '${SUBJECT}' on the platform identity."
+            exit 0
           fi
+          while IFS= read -r fid; do
+            [[ -z "$fid" ]] && continue
+            entra_retry az ad app federated-credential delete --id "$APP_ID" --federated-credential-id "$fid"
+            echo "Removed federated credential ${fid} for '${SUBJECT}'."
+          done <<< "$IDS"
 
       # destroy removes the two app registrations the template created for
       # this environment (the sign-in app and its end-to-end test client);
