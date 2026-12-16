@@ -99,7 +99,7 @@ permissions:
 env:
   TOFU_VERSION: "1.12.13"
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
-  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v4.3.1
+  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v6.3.2
   PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@v2.0.2
 
 jobs:

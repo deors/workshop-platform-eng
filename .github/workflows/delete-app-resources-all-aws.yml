@@ -48,7 +48,7 @@ permissions:
 
 # Versions used by every job in this file: steps alias these anchors.
 env:
-  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v4.3.1
+  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v6.3.2
 
 jobs:
   validate:

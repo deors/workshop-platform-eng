@@ -110,7 +110,7 @@ env:
   PIN_UPLOAD_ARTIFACT: &upload-artifact actions/upload-artifact@v7.0.2
   PIN_DOWNLOAD_ARTIFACT: &download-artifact actions/download-artifact@v8.0.2
   PIN_ATTEST: &attest actions/attest@v4.2.2
-  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v4.3.1
+  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v6.3.2
 
 jobs:
   verify:
