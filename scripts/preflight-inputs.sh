@@ -10,6 +10,9 @@
 #      GHCR, after logging in with the platform's GitHub token (the runtime
 #      pulls with the secret) — so a mistyped image fails here with a named
 #      error instead of a service waiting forever for an image it cannot pull
+#   5. on runs with an application phase, the platform's NVD_API_KEY secret
+#      is configured: it is copied to the new application repository, whose
+#      first CI run cannot download the vulnerability data without it
 #
 # Every check runs; ALL failures are reported together — one ::error::
 # annotation per finding plus a table in the job summary — and the script
@@ -27,6 +30,8 @@
 #   REGISTRY_SECRET       registry credentials secret of the run, or empty —
 #                         only when set is the GHCR check authenticated
 #   REGISTRY_USER         username for the ghcr.io login (any GitHub login)
+#   NVD_API_KEY_SET       'true' when the platform's NVD_API_KEY secret is
+#                         set (the value itself is never passed here)
 #
 # Requires: gh, docker (both preinstalled on ubuntu-latest runners).
 
@@ -101,6 +106,17 @@ else
     note_fail "container image" "'${CONTAINER_IMAGE_FULL}' manifest not found or not accessible ${ACCESS} — the first deploy would wait forever for an image it cannot pull. Registry said: ${OUT}"
   fi
   [[ "${ACCESS}" != "anonymously" ]] && docker logout ghcr.io >/dev/null 2>&1
+fi
+
+# ── 5: NVD API key for the application repository ─────────────────────────────
+if [[ -n "${APP_TEMPLATE_REPO:-}" ]]; then
+  if [[ "${NVD_API_KEY_SET:-}" == "true" ]]; then
+    note_ok "NVD API key" "platform secret NVD_API_KEY is set — it will be copied to the application repository"
+  else
+    note_fail "NVD API key" "platform secret NVD_API_KEY is not set — the application's CI needs it to download the vulnerability data. Request a key at https://nvd.nist.gov/developers/request-an-api-key and store it with: gh secret set NVD_API_KEY"
+  fi
+else
+  note_ok "NVD API key" "not needed — infra-only run, check skipped"
 fi
 
 # ── Report ───────────────────────────────────────────────────────────────────

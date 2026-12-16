@@ -224,7 +224,7 @@ operator                ┌─────────────────�
 │   ├── bootstrap-tfstate-aws.sh             # Idempotent aws-cli state bootstrap (S3 bucket)
 │   ├── bootstrap-tfstate-gcp.sh             # Idempotent gcloud state bootstrap (Cloud Storage bucket)
 │   ├── create-repo-from-template.sh         # Idempotent repo creation from a template, optionally pinned to a ref (cloud-agnostic)
-│   ├── preflight-inputs.sh                  # Existence checks for template repos + container image (cloud-agnostic)
+│   ├── preflight-inputs.sh                  # Existence checks for template repos + container image, NVD API key (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
 │   ├── run-outcome.sh                       # Run outcome for the tracking-issue comments and the Run report (cloud-agnostic)
 │   ├── start-first-ci.sh                    # Enable Actions on a new app repo and dispatch its first CI run (cloud-agnostic)
@@ -247,7 +247,7 @@ for the cloud you're targeting. At a glance:
 
 1. **[Setup for GitHub](setup-github.md)** — push this repo, create the
    `dev` / `staging` / `prod` Environments, add the `GH_PAT` secret for
-   cross-repo work.
+   cross-repo work and the `NVD_API_KEY` secret for application CI.
 2. **Setup for your cloud** — [Azure](setup-azure.md) or [AWS](setup-aws.md):
    create the platform identity, federate it to GitHub via OIDC so no secrets
    are stored, and grant it the least privilege needed to bootstrap state and

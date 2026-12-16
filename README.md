@@ -28,7 +28,7 @@ The site activates once Pages is enabled on the repository — see
 | What you're looking for | Where |
 |-------------------------|-------|
 | What the platform provisions, architecture, roadmap | [`docs/index.md`](docs/index.md) (Pages home) |
-| Setup for GitHub: repository, Environments, `GH_PAT` — do this first, whatever the cloud | [`docs/setup-github.md`](docs/setup-github.md) |
+| Setup for GitHub: repository, Environments, `GH_PAT`, `NVD_API_KEY` — do this first, whatever the cloud | [`docs/setup-github.md`](docs/setup-github.md) |
 | Setup for Azure: App Registration, RBAC, federated credentials, state storage | [`docs/setup-azure.md`](docs/setup-azure.md) |
 | How the Pages site is built and how to enable it | [`docs/pages.md`](docs/pages.md) |
 | Self-service provisioning (pick a cloud, one-click trigger) | [`docs/provision.html`](docs/provision.html) — best viewed on the Pages site |
