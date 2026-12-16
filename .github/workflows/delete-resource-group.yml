@@ -41,6 +41,10 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  PIN_AZURE_LOGIN: &azure-login azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+
 jobs:
   delete-resource-group:
     name: Delete resource group
@@ -66,7 +70,7 @@ jobs:
           fi
 
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: *azure-login
         with:
           tenant-id:       ${{ inputs.azure_tenant_id }}
           subscription-id: ${{ inputs.azure_subscription_id }}

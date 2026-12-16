@@ -150,8 +150,18 @@ infrastructure run is required, but explain how you verified the change.
 
 ### GitHub Actions workflows
 
-- Pin third-party actions to a major version tag (`@v4`, `@v12`); avoid
-  `@main` or `@master`.
+- Pin every third-party action to a full commit SHA with its release as a
+  trailing comment, and define it once per workflow: the top-level `env:`
+  block anchors each pin (`PIN_CHECKOUT: &checkout actions/checkout@<sha> #
+  v6.1.0`) and steps alias it (`uses: *checkout`). Every workflow uses the
+  same SHA for an action, so the pin blocks can be compared side by side.
+  Dependabot proposes updates as pull requests; a Checkov action upgrade
+  changes the scanner version, so review it against the per-environment
+  check baseline before merging.
+- The OpenTofu version is pinned to an exact release in the same block
+  (`TOFU_VERSION`) and read by every `setup-opentofu` step. Keep it identical
+  across workflows and within the templates' `required_version` constraint;
+  bumps are deliberate, reviewed changes.
 - Set the smallest `permissions:` block that works. Default to read-only at
   the workflow level and grant write per-job when strictly needed.
 - Don't print secrets. For genuinely sensitive values arriving as inputs,

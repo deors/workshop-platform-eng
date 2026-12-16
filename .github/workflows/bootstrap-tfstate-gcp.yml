@@ -67,6 +67,11 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  PIN_CHECKOUT: &checkout actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+  PIN_GCP_AUTH: &gcp-auth google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+
 jobs:
   bootstrap:
     name: Bootstrap tfstate bucket
@@ -74,8 +79,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
-
+        uses: *checkout
       - name: Resolve inputs
         id: params
         env:
@@ -127,7 +131,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Authenticate to Google Cloud (OIDC)
-        uses: google-github-actions/auth@v3
+        uses: *gcp-auth
         with:
           project_id:                 ${{ steps.params.outputs.gcp_project_id }}
           workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}

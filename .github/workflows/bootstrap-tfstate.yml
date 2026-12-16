@@ -73,6 +73,11 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  PIN_CHECKOUT: &checkout actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+  PIN_AZURE_LOGIN: &azure-login azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+
 jobs:
   bootstrap:
     name: Bootstrap tfstate storage
@@ -80,8 +85,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
-
+        uses: *checkout
       - name: Resolve inputs
         id: params
         env:
@@ -132,7 +136,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: *azure-login
         with:
           tenant-id:       ${{ steps.params.outputs.azure_tenant_id }}
           subscription-id: ${{ steps.params.outputs.azure_subscription_id }}
