@@ -139,14 +139,46 @@ jobs:
               --output tsv 2>/dev/null || true
           }
 
+          # An App Service plan can keep counting a site that no longer exists
+          # when the site's deletion failed inside App Service; the plan then
+          # cannot be deleted and blocks the group. Changing the SKU resets the
+          # count. Sets FIXED to the number of plans reset and deleted.
+          fix_stuck_plans() {
+            local PLANS SITES ID NAME COUNT SKU TARGET
+            FIXED=0
+            if ! PLANS=$(az appservice plan list --resource-group "$RESOURCE_GROUP_NAME" \
+                           --query "[].[id, name, properties.numberOfSites, sku.name]" --output tsv 2>/dev/null); then
+              echo "::warning::Could not list the App Service plans of '${RESOURCE_GROUP_NAME}'; stuck-plan check skipped."
+              return 0
+            fi
+            [[ -z "$PLANS" ]] && return 0
+            SITES=$(az webapp list --resource-group "$RESOURCE_GROUP_NAME" --query "[].appServicePlanId" --output tsv 2>/dev/null \
+                      | tr '[:upper:]' '[:lower:]' || true)
+            while IFS=$'\t' read -r ID NAME COUNT SKU; do
+              [[ -z "$ID" || -z "$COUNT" || "$COUNT" == "0" || "$COUNT" == "None" ]] && continue
+              if grep -qxF "$(tr '[:upper:]' '[:lower:]' <<<"$ID")" <<<"$SITES"; then
+                continue
+              fi
+              TARGET=B1
+              [[ "$SKU" == "B1" ]] && TARGET=B2
+              echo "::warning::App Service plan '${NAME}' reports ${COUNT} site(s) but none exists: resetting the count by changing its SKU (${SKU} -> ${TARGET}), then deleting the plan."
+              az appservice plan update --ids "$ID" --sku "$TARGET" --output none
+              az appservice plan delete --ids "$ID" --yes --output none
+              FIXED=$((FIXED + 1))
+            done <<<"$PLANS"
+          }
+
           check_group_exists
           if [[ "$EXISTS" != "true" ]]; then
             echo "resource_group_status=Not found" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          fix_stuck_plans
+
           START=$(date +%s)
           START_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          DELETE_STARTED=$START
           LAST_LOGIN=$START
           az group delete --name "$RESOURCE_GROUP_NAME" --yes --no-wait
 
@@ -157,6 +189,7 @@ jobs:
 
           echo "Waiting for '${RESOURCE_GROUP_NAME}' to be deleted (re-auth every $((REAUTH_INTERVAL / 60)) min, ceiling $((MAX_WAIT / 60)) min)…"
           SEEN_DELETING=false
+          REMEDIATED=false
           while :; do
             sleep "$POLL_INTERVAL"
             NOW=$(date +%s)
@@ -181,10 +214,24 @@ jobs:
                 ;;
               Succeeded)
                 REASON=$(failed_delete_reason)
-                if [[ -n "$REASON" ]]; then
-                  fail "deletion of '${RESOURCE_GROUP_NAME}' failed after $((ELAPSED / 60)) min: ${REASON}"
-                fi
-                if [[ "$SEEN_DELETING" == "true" || "$ELAPSED" -ge "$START_GRACE" ]]; then
+                if [[ -n "$REASON" || "$SEEN_DELETING" == "true" || $((NOW - DELETE_STARTED)) -ge "$START_GRACE" ]]; then
+                  # The deletion stopped. Reset any stuck App Service plan and
+                  # request it once more before reporting a failure.
+                  if [[ "$REMEDIATED" != "true" ]]; then
+                    REMEDIATED=true
+                    fix_stuck_plans
+                    if (( FIXED > 0 )); then
+                      echo "  Requesting the deletion of '${RESOURCE_GROUP_NAME}' again…"
+                      START_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+                      DELETE_STARTED=$(date +%s)
+                      SEEN_DELETING=false
+                      az group delete --name "$RESOURCE_GROUP_NAME" --yes --no-wait
+                      continue
+                    fi
+                  fi
+                  if [[ -n "$REASON" ]]; then
+                    fail "deletion of '${RESOURCE_GROUP_NAME}' failed after $((ELAPSED / 60)) min: ${REASON}"
+                  fi
                   fail "deletion of '${RESOURCE_GROUP_NAME}' is no longer in progress (provisioningState=Succeeded) and no failure event was found in the activity log — check the portal's deployments/activity log for the blocking resource"
                 fi
                 echo "  [$((ELAPSED / 60)) min] deletion not started yet (provisioningState=Succeeded)…"

@@ -1,5 +1,21 @@
 name: Azure - Delete Application Resources (Single Environment)
 
+# Tears down ONE environment of an application on Azure:
+#
+#   1. `tofu destroy` against the environment's state in the app's infra repo,
+#      which deletes in dependency order and also reaches what lives outside
+#      the resource group (app registrations, access policies on other vaults,
+#      DNS records in another zone's group)
+#   2. delete the resource group, sweeping whatever destroy left inside it
+#   3. remove the state blob, the GitHub Environment, the OIDC federated
+#      credential, and any app registration destroy did not remove
+#
+# The application REPOSITORY is never deleted — only the Environment inside it.
+#
+# The sweep runs even when destroy fails, so the group is still removed; the
+# run then ends failed and the state blob is kept, because it lists resources
+# that may remain outside the group.
+
 on:
   workflow_call:
     inputs:
@@ -21,6 +37,10 @@ on:
         required: true
       azure_client_id:
         description: Client ID of the Azure service principal / managed identity used for OIDC login
+        type: string
+        required: true
+      azure_region:
+        description: Azure region the environment was provisioned in
         type: string
         required: true
       confirmation_app_name:
@@ -63,6 +83,10 @@ on:
         description: "Client ID of the Azure service principal / managed identity used for OIDC login (optional — falls back to the PROVISION_AZURE_CLIENT_ID repository variable)"
         type: string
         required: false
+      azure_region:
+        description: "Azure region the environment was provisioned in (optional — falls back to the PROVISION_AZURE_REGION repository variable)"
+        type: string
+        required: false
       confirmation_app_name:
         description: Repeat the exact application name to confirm destructive deletion
         type: string
@@ -92,6 +116,8 @@ jobs:
       wait_for_completion: ${{ steps.out.outputs.wait_for_completion }}
       resource_group_name: ${{ steps.out.outputs.resource_group_name }}
       app_repo_full: ${{ steps.out.outputs.app_repo_full }}
+      infra_repo_full: ${{ steps.out.outputs.infra_repo_full }}
+      azure_region: ${{ steps.out.outputs.azure_region }}
       azure_tenant_id: ${{ steps.out.outputs.azure_tenant_id }}
       azure_subscription_id: ${{ steps.out.outputs.azure_subscription_id }}
       azure_client_id: ${{ steps.out.outputs.azure_client_id }}
@@ -115,9 +141,12 @@ jobs:
           WD_SUB_ID:      ${{ github.event.inputs.azure_subscription_id }}
           IN_CLIENT_ID:   ${{ inputs.azure_client_id }}
           WD_CLIENT_ID:   ${{ github.event.inputs.azure_client_id }}
+          IN_REGION:      ${{ inputs.azure_region }}
+          WD_REGION:      ${{ github.event.inputs.azure_region }}
           VAR_TENANT_ID:  ${{ vars.PROVISION_AZURE_TENANT_ID }}
           VAR_SUB_ID:     ${{ vars.PROVISION_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT_ID:  ${{ vars.PROVISION_AZURE_CLIENT_ID }}
+          VAR_REGION:     ${{ vars.PROVISION_AZURE_REGION }}
         run: |
           set -euo pipefail
 
@@ -135,11 +164,13 @@ jobs:
           AZURE_TENANT_ID="${IN_TENANT_ID:-${WD_TENANT_ID:-$VAR_TENANT_ID}}"
           AZURE_SUBSCRIPTION_ID="${IN_SUB_ID:-${WD_SUB_ID:-$VAR_SUB_ID}}"
           AZURE_CLIENT_ID="${IN_CLIENT_ID:-${WD_CLIENT_ID:-$VAR_CLIENT_ID}}"
+          AZURE_REGION="${IN_REGION:-${WD_REGION:-$VAR_REGION}}"
 
           MISSING_CLOUD=()
           [[ -z "$AZURE_TENANT_ID" ]] && MISSING_CLOUD+=("azure_tenant_id|PROVISION_AZURE_TENANT_ID")
           [[ -z "$AZURE_SUBSCRIPTION_ID" ]] && MISSING_CLOUD+=("azure_subscription_id|PROVISION_AZURE_SUBSCRIPTION_ID")
           [[ -z "$AZURE_CLIENT_ID" ]] && MISSING_CLOUD+=("azure_client_id|PROVISION_AZURE_CLIENT_ID")
+          [[ -z "$AZURE_REGION" ]] && MISSING_CLOUD+=("azure_region|PROVISION_AZURE_REGION")
           if [[ ${#MISSING_CLOUD[@]} -gt 0 ]]; then
             for M in "${MISSING_CLOUD[@]}"; do
               IFS='|' read -r IN VAR <<<"$M"
@@ -188,6 +219,7 @@ jobs:
 
           RG_NAME="rg-${APP_NAME}-${ENVIRONMENT}"
           APP_REPO_FULL="${GITHUB_REPOSITORY_OWNER}/${APP_NAME}"
+          INFRA_REPO_FULL="${GITHUB_REPOSITORY_OWNER}/${APP_NAME}-infra"
 
           {
             echo "app_name=$APP_NAME"
@@ -195,14 +227,175 @@ jobs:
             echo "wait_for_completion=$WAIT_FOR_COMPLETION"
             echo "resource_group_name=$RG_NAME"
             echo "app_repo_full=$APP_REPO_FULL"
+            echo "infra_repo_full=$INFRA_REPO_FULL"
+            echo "azure_region=$AZURE_REGION"
             echo "azure_tenant_id=$AZURE_TENANT_ID"
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
           } >> "$GITHUB_OUTPUT"
 
+  destroy:
+    name: "OpenTofu destroy · ${{ needs.validate.outputs.environment }}"
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      destroy_status: ${{ steps.destroy.outputs.destroy_status || steps.preflight.outputs.destroy_status }}
+    env:
+      ARM_USE_OIDC:        "true"
+      ARM_USE_AZUREAD:     "true"
+      ARM_TENANT_ID:       ${{ needs.validate.outputs.azure_tenant_id }}
+      ARM_SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
+      ARM_CLIENT_ID:       ${{ needs.validate.outputs.azure_client_id }}
+
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          tenant-id:       ${{ needs.validate.outputs.azure_tenant_id }}
+          subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}
+          client-id:       ${{ needs.validate.outputs.azure_client_id }}
+
+      # Nothing to destroy without a state backend (never provisioned, or the
+      # tfstate group is already gone). Without the infra repo destroy cannot
+      # run; the sweep still deletes the group's contents.
+      - name: Check state backend and infra repo
+        id: preflight
+        env:
+          GH_TOKEN:        ${{ secrets.GH_PAT }}
+          APP_NAME:        ${{ needs.validate.outputs.app_name }}
+          INFRA_REPO_FULL: ${{ needs.validate.outputs.infra_repo_full }}
+          SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
+        run: |
+          set -euo pipefail
+
+          # Must match the formula in scripts/bootstrap-tfstate-azure.sh exactly.
+          APP_SHORT=$(echo "$APP_NAME"        | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-12)
+          SUB_SHORT=$(echo "$SUBSCRIPTION_ID" | tr -d '-'                              | cut -c1-8)
+          STORAGE_ACCOUNT="sttf${APP_SHORT}${SUB_SHORT}"
+          echo "storage_account=$STORAGE_ACCOUNT" >> "$GITHUB_OUTPUT"
+
+          if ! az storage account show --name "$STORAGE_ACCOUNT" --resource-group "rg-${APP_NAME}-tfstate" \
+                 --query id --output none 2>/tmp/sa-err.txt; then
+            if grep -qiE "ResourceNotFound|ResourceGroupNotFound|could not be found|not found" /tmp/sa-err.txt; then
+              echo "No state backend '${STORAGE_ACCOUNT}' — nothing to destroy."
+              { echo "run=false"; echo "destroy_status=Nothing to destroy (no state backend)"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            cat /tmp/sa-err.txt >&2
+            echo "::error::Could not query the state backend '${STORAGE_ACCOUNT}'"
+            exit 1
+          fi
+
+          if ! OUT=$(gh api "repos/${INFRA_REPO_FULL}" --silent 2>&1); then
+            if grep -q "HTTP 404" <<<"$OUT"; then
+              echo "::warning::Infra repo '${INFRA_REPO_FULL}' not found — destroy skipped. The resource group sweep still runs; resources outside the group (app registrations, DNS records, access policies on other vaults) may remain."
+              { echo "run=false"; echo "destroy_status=Skipped (infra repo not found)"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "$OUT" >&2
+            echo "::error::Could not query the infra repo '${INFRA_REPO_FULL}'"
+            exit 1
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout infrastructure repo
+        if: steps.preflight.outputs.run == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ needs.validate.outputs.infra_repo_full }}
+          path:       infra-repo
+          token:      ${{ secrets.GH_PAT }}
+
+      - name: Setup OpenTofu
+        if: steps.preflight.outputs.run == 'true'
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: "~1.12.0"
+          tofu_wrapper: false
+
+      - name: OpenTofu destroy
+        id: destroy
+        if: steps.preflight.outputs.run == 'true'
+        env:
+          APP_NAME:        ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:     ${{ needs.validate.outputs.environment }}
+          AZURE_REGION:    ${{ needs.validate.outputs.azure_region }}
+          SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
+          STORAGE_ACCOUNT: ${{ steps.preflight.outputs.storage_account }}
+        run: |
+          set -euo pipefail
+
+          DIR="infra-repo/terraform/environments/${ENVIRONMENT}"
+          if [[ ! -d "$DIR" ]]; then
+            echo "::error::environment directory '${ENVIRONMENT}' not found in the infra repo — cannot destroy safely"
+            echo "destroy_status=Failed (environment directory not found)" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          cd "$DIR"
+
+          # The variables the provisioning workflow sets. The image values are
+          # immaterial to a destroy, but every required variable must be set.
+          {
+            printf 'app_name               = "%s"\n' "$APP_NAME"
+            printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID"
+            printf 'azure_region           = "%s"\n' "$AZURE_REGION"
+            printf 'container_image        = "%s"\n' "mcr.microsoft.com/appsvc/staticsite:latest"
+            printf 'container_registry_url = "%s"\n' "ghcr.io"
+          } > terraform.tfvars
+
+          tofu init \
+            -input=false \
+            -backend-config="resource_group_name=rg-${APP_NAME}-tfstate" \
+            -backend-config="storage_account_name=${STORAGE_ACCOUNT}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=${ENVIRONMENT}/terraform.tfstate" \
+            -backend-config="use_oidc=true" \
+            -backend-config="use_azuread_auth=true"
+
+          # An unreadable state must fail the job, never pass as an empty one.
+          count_state() {
+            local list
+            if ! list=$(tofu state list); then
+              echo "::error::Cannot read the OpenTofu state" >&2
+              echo "destroy_status=Failed (state unreadable)" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            grep -c . <<<"$list" || true
+          }
+
+          STATE_COUNT=$(count_state)
+          if [[ "$STATE_COUNT" -eq 0 ]]; then
+            echo "No resources in state — nothing to destroy."
+            echo "destroy_status=Nothing to destroy (empty state)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # One retry: Microsoft Graph can answer 404 for a moment while an
+          # application's app roles and role assignments are removed together.
+          echo "Destroying ${STATE_COUNT} managed resources…"
+          for ATTEMPT in 1 2; do
+            if tofu destroy -auto-approve -input=false -no-color -lock-timeout=5m; then
+              break
+            fi
+            if [[ "$ATTEMPT" -eq 1 ]]; then
+              echo "::warning::tofu destroy attempt 1 failed; retrying once in 30 s"
+              sleep 30
+            fi
+          done
+
+          REMAINING=$(count_state)
+          if [[ "$REMAINING" -gt 0 ]]; then
+            echo "::error::tofu destroy finished but ${REMAINING} resources remain in state:"
+            tofu state list
+            echo "destroy_status=Incomplete (${REMAINING} left in state)" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "destroy_status=Destroyed (${STATE_COUNT} resources)" >> "$GITHUB_OUTPUT"
+
   delete-rg:
     name: Delete Azure resource group
-    needs: validate
+    needs: [validate, destroy]
+    if: ${{ always() && needs.validate.result == 'success' }}
     uses: ./.github/workflows/delete-resource-group.yml
     with:
       resource_group_name:   ${{ needs.validate.outputs.resource_group_name }}
@@ -213,7 +406,8 @@ jobs:
 
   cleanup-github-and-oidc:
     name: Cleanup GitHub environment and OIDC
-    needs: [validate, delete-rg]
+    needs: [validate, destroy, delete-rg]
+    if: ${{ always() && needs.validate.result == 'success' && needs.delete-rg.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Remove GitHub environment variables and environment
@@ -247,13 +441,9 @@ jobs:
           subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}
           client-id:       ${{ needs.validate.outputs.azure_client_id }}
 
-      # Deleting the resource group removes the resources but leaves this
-      # environment's state blob fully populated, describing resources that no
-      # longer exist. A later re-provision would then start from a state full of
-      # ghosts. Removing the blob keeps state and reality in step.
-      #
-      # This runs AFTER delete-rg (see `needs`) so the state is only discarded
-      # once the resources it tracked are actually gone.
+      # Removes this environment's state blob, so a later re-provision starts
+      # clean. Only after a successful destroy: when destroy failed, the state
+      # still lists resources that may remain outside the resource group.
       #
       # The blob is SOFT-deleted: bootstrap-tfstate-azure.sh enables versioning and a
       # 30-day delete-retention on the account, so this stays recoverable for 30
@@ -261,6 +451,7 @@ jobs:
       # deliberate — do not purge versions here.
       - name: Delete Terraform state blob
         id: state_blob
+        if: needs.destroy.result == 'success'
         env:
           APP_NAME:        ${{ needs.validate.outputs.app_name }}
           TARGET_ENV:      ${{ needs.validate.outputs.environment }}
@@ -337,10 +528,10 @@ jobs:
             done <<< "$IDS"
           fi
 
-      # Deleting the resource group does not touch Entra: the two app
-      # registrations the template created for this environment (the sign-in
-      # app and its end-to-end test client) outlive it and would collide with
-      # a later re-provision. The platform identity owns them, so
+      # destroy removes the two app registrations the template created for
+      # this environment (the sign-in app and its end-to-end test client);
+      # this catches them when destroy was skipped or failed, since they would
+      # collide with a later re-provision. The platform identity owns them, so
       # Application.ReadWrite.OwnedBy is enough to delete them. Entra keeps
       # deleted registrations recoverable for 30 days.
       #
@@ -384,8 +575,9 @@ jobs:
           APP_NAME:        ${{ needs.validate.outputs.app_name }}
           ENVIRONMENT:     ${{ needs.validate.outputs.environment }}
           RESOURCE_GROUP:  ${{ needs.validate.outputs.resource_group_name }}
+          DESTROY_STATUS:  ${{ needs.destroy.outputs.destroy_status }}
           RG_STATUS:       ${{ needs.delete-rg.outputs.resource_group_status }}
-          BLOB_STATUS:     ${{ steps.state_blob.outputs.state_blob_status }}
+          BLOB_STATUS:     ${{ steps.state_blob.outputs.state_blob_status || 'Kept (destroy did not complete)' }}
           APP_REGS_STATUS: ${{ steps.app_regs.outputs.app_registrations_status }}
         run: |
           {
@@ -394,6 +586,7 @@ jobs:
             echo "- App name: $APP_NAME"
             echo "- Environment: $ENVIRONMENT"
             echo "- Resource group: $RESOURCE_GROUP"
+            echo "- OpenTofu destroy: ${DESTROY_STATUS:-Unknown}"
             echo "- Resource group delete status: ${RG_STATUS:-Unknown}"
             echo "- Terraform state blob (\`$ENVIRONMENT/terraform.tfstate\`): ${BLOB_STATUS:-Unknown}"
             echo "- GitHub environment cleanup: executed"
