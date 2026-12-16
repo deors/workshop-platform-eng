@@ -29,6 +29,10 @@
 #                     created now, or exists with Actions disabled and no
 #                     workflow run yet (an earlier attempt stopped before the
 #                     first CI run); false otherwise
+#   head_sha          commit at the head of the default branch once the script
+#                     is done; the caller pins every later checkout to it
+#   template_sha      template commit the content was pinned to, or empty when
+#                     no template ref was applied in this call
 #
 # Requires: gh, git.
 
@@ -43,6 +47,15 @@ READY_INTERVAL="${READY_INTERVAL:-2}"
 # GitHub creates the run for a push several seconds after the push; a run that
 # raced the disable shows up within this window.
 SETTLE_SECONDS="${SETTLE_SECONDS:-15}"
+
+default_branch_head() {
+  local branch sha
+  branch=$(gh api "repos/${REPO_FULL}" --jq '.default_branch') \
+    && sha=$(gh api "repos/${REPO_FULL}/branches/${branch}" --jq '.commit.sha') \
+    && [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "::error::Could not resolve the default-branch head of ${REPO_FULL}" >&2; return 1; }
+  echo "${sha}"
+}
 
 if LOOKUP_ERR=$(gh api "repos/${REPO_FULL}" --silent 2>&1); then
   echo "Repository ${REPO_FULL} already exists — skipping creation"
@@ -59,6 +72,12 @@ if LOOKUP_ERR=$(gh api "repos/${REPO_FULL}" --silent 2>&1); then
   fi
   [[ "${PENDING}" == "true" ]] && echo "Actions is still disabled and no run exists — the first CI run is still pending"
   echo "first_ci_pending=${PENDING}" >> "${OUTPUT}"
+  HEAD_SHA=$(default_branch_head)
+  echo "Default branch head: ${HEAD_SHA}"
+  {
+    echo "head_sha=${HEAD_SHA}"
+    echo "template_sha="
+  } >> "${OUTPUT}"
   exit 0
 elif ! grep -q "HTTP 404" <<<"${LOOKUP_ERR}"; then
   echo "::error::Could not check whether ${REPO_FULL} exists: $(tr '\n' ' ' <<<"${LOOKUP_ERR}")"
@@ -96,6 +115,8 @@ if [[ "${READY}" != "true" ]]; then
 fi
 
 # `generate` always seeds from the template's default branch, with one commit.
+PIN_SHA=""
+PIN_COMMIT=""
 if [[ -n "${TEMPLATE_REF}" ]]; then
   echo "Pinning ${REPO_FULL} to template ref ${TEMPLATE_REF}…"
   PIN_DIR=$(mktemp -d)
@@ -138,5 +159,12 @@ if [[ "${GATE_ACTIONS}" == "true" ]]; then
   fi
 fi
 
-echo "repo_existed=false" >> "${OUTPUT}"
-echo "first_ci_pending=${GATE_ACTIONS}" >> "${OUTPUT}"
+# The pushed commit is known exactly; the branches API may still lag behind it.
+HEAD_SHA="${PIN_COMMIT:-$(default_branch_head)}"
+echo "Default branch head: ${HEAD_SHA}"
+{
+  echo "repo_existed=false"
+  echo "first_ci_pending=${GATE_ACTIONS}"
+  echo "head_sha=${HEAD_SHA}"
+  echo "template_sha=${PIN_SHA}"
+} >> "${OUTPUT}"

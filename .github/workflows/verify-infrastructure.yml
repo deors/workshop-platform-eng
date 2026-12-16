@@ -51,6 +51,11 @@ on:
         type: string
         required: false
         default: ""
+      infra_ref:
+        description: "Commit of the infra repo to check out. Empty checks out the default branch."
+        type: string
+        required: false
+        default: ""
     secrets:
       gh_pat:
         description: PAT used to checkout the (possibly private) infrastructure repo. Falls back to the GH_PAT repo secret for standalone runs.
@@ -122,6 +127,7 @@ jobs:
           IN_VERIFY_SCRIPT: ${{ inputs.verify_script }}
 
           IN_PLAN_ARTIFACT: ${{ inputs.plan_artifact }}
+          IN_INFRA_REF:     ${{ inputs.infra_ref }}
           # repository_dispatch payload (untyped).
           RD_APP:        ${{ github.event.client_payload.app_name }}
           RD_ENV:        ${{ github.event.client_payload.environment }}
@@ -214,6 +220,7 @@ jobs:
             echo "infra_repo=$INFRA_REPO"
             echo "verify_script=$VERIFY_SCRIPT"
             echo "plan_artifact=${IN_PLAN_ARTIFACT:-}"
+            echo "infra_ref=${IN_INFRA_REF:-}"
           } >> "$GITHUB_OUTPUT"
 
       # Check out the provisioned infrastructure repo so we can run ITS
@@ -224,6 +231,7 @@ jobs:
         with:
           repository: ${{ steps.params.outputs.infra_repo }}
           path:       infra-repo
+          ref:        ${{ steps.params.outputs.infra_ref }}
           # Standalone runs have no caller-passed secret; fall back to the
           # repo-level GH_PAT. Public infra repos check out fine without a
           # token, but passing one keeps private repos working too.
@@ -300,12 +308,13 @@ jobs:
           PASSED=$(grep -oE '^passed=[0-9]+' "$SUMMARY" | cut -d= -f2 || echo 0)
           FAILED=$(grep -oE '^failed=[0-9]+' "$SUMMARY" | cut -d= -f2 || echo 0)
           SCRIPT_SHA=$(sha256sum "infra-repo/${VERIFY_SCRIPT}" | cut -d' ' -f1)
+          INFRA_SHA=$(git -C infra-repo rev-parse HEAD)
           # Counts and digests only: the statement is published to a public
           # transparency log.
           PREDICATE=$(jq -nc \
             --arg env "$ENVIRONMENT" --argjson passed "${PASSED:-0}" --argjson failed "${FAILED:-0}" \
-            --arg script "$SCRIPT_SHA" --arg bound "$BOUND_TO" \
-            '{environment: $env, passed: $passed, failed: $failed, verify_script_sha256: $script, subject_bound_to: $bound}')
+            --arg script "$SCRIPT_SHA" --arg bound "$BOUND_TO" --arg infra "$INFRA_SHA" \
+            '{environment: $env, passed: $passed, failed: $failed, verify_script_sha256: $script, infra_sha: $infra, subject_bound_to: $bound}')
           {
             echo "has_summary=true"
             echo "digest=$DIGEST"
