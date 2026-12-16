@@ -526,11 +526,12 @@ jobs:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
 
     steps:
+      # Checked out at the workspace root: template Checkov configs may reference
+      # repository-relative paths, such as custom policy directories.
       - name: Checkout infrastructure repo
         uses: actions/checkout@v6
         with:
           repository: ${{ needs.resolve-inputs.outputs.infra_repo_full }}
-          path: infra-repo
           ref: ${{ needs.create-infra-repo.outputs.infra_sha }}
           token: ${{ secrets.GH_PAT }}
 
@@ -538,10 +539,10 @@ jobs:
         id: checkov
         uses: bridgecrewio/checkov-action@v12
         with:
-          directory:                 infra-repo/terraform/environments/${{ matrix.environment }}
+          directory:                 terraform/environments/${{ matrix.environment }}
           framework:                 terraform
           # Prod uses the strict baseline; dev/staging use the relaxed config
-          config_file:               ${{ matrix.environment == 'prod' && 'infra-repo/.checkov.yaml' || 'infra-repo/.checkov.nonprod.yaml' }}
+          config_file:               ${{ matrix.environment == 'prod' && '.checkov.yaml' || '.checkov.nonprod.yaml' }}
           output_format:             cli,sarif
           output_file_path:          console,checkov-results.sarif
           download_external_modules: false
