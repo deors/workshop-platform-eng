@@ -106,6 +106,13 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  TOFU_VERSION: "1.12.13"
+  PIN_CHECKOUT: &checkout actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+  PIN_AZURE_LOGIN: &azure-login azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+  PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+
 jobs:
   validate:
     name: Validate inputs
@@ -249,7 +256,7 @@ jobs:
 
     steps:
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: *azure-login
         with:
           tenant-id:       ${{ needs.validate.outputs.azure_tenant_id }}
           subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}
@@ -300,7 +307,7 @@ jobs:
 
       - name: Checkout infrastructure repo
         if: steps.preflight.outputs.run == 'true'
-        uses: actions/checkout@v6
+        uses: *checkout
         with:
           repository: ${{ needs.validate.outputs.infra_repo_full }}
           path:       infra-repo
@@ -308,9 +315,9 @@ jobs:
 
       - name: Setup OpenTofu
         if: steps.preflight.outputs.run == 'true'
-        uses: opentofu/setup-opentofu@v2
+        uses: *setup-opentofu
         with:
-          tofu_version: "~1.12.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
 
       - name: OpenTofu destroy
@@ -411,7 +418,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (for helper scripts)
-        uses: actions/checkout@v6
+        uses: *checkout
         with:
           sparse-checkout: scripts
 
@@ -440,7 +447,7 @@ jobs:
           gh api -X DELETE "repos/${APP_REPO_FULL}/environments/${TARGET_ENV}" --silent 2>/dev/null || true
 
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: *azure-login
         with:
           tenant-id:       ${{ needs.validate.outputs.azure_tenant_id }}
           subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}

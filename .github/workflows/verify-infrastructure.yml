@@ -102,6 +102,14 @@ permissions:
   attestations:      write
   artifact-metadata: write
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  PIN_CHECKOUT: &checkout actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+  PIN_UPLOAD_ARTIFACT: &upload-artifact actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  PIN_DOWNLOAD_ARTIFACT: &download-artifact actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+  PIN_ATTEST: &attest actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+  PIN_AZURE_LOGIN: &azure-login azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+
 jobs:
   verify:
     name: "Verify · ${{ inputs.environment || github.event.client_payload.environment }}"
@@ -227,7 +235,7 @@ jobs:
       # verification logic. The script lives beside the Terraform that defines
       # the expectations, keeping this workflow template-agnostic.
       - name: Checkout infrastructure repo
-        uses: actions/checkout@v6
+        uses: *checkout
         with:
           repository: ${{ steps.params.outputs.infra_repo }}
           path:       infra-repo
@@ -238,7 +246,7 @@ jobs:
           token:      ${{ secrets.gh_pat || secrets.GH_PAT || github.token }}
 
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: *azure-login
         with:
           tenant-id:       ${{ steps.params.outputs.azure_tenant_id }}
           subscription-id: ${{ steps.params.outputs.azure_subscription_id }}
@@ -262,7 +270,7 @@ jobs:
       # final summary still wants to render the counts.
       - name: Upload verify summary
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: *upload-artifact
         with:
           name:              verify-azure-${{ steps.params.outputs.environment }}
           path:              /tmp/verify-summary.txt
@@ -276,7 +284,7 @@ jobs:
       # failed verification is evidence as well.
       - name: Download plan artifact
         if: always() && steps.params.outputs.plan_artifact != ''
-        uses: actions/download-artifact@v8
+        uses: *download-artifact
         with:
           name: ${{ steps.params.outputs.plan_artifact }}
           path: plan
@@ -325,7 +333,7 @@ jobs:
 
       - name: Attest verification results
         if: always() && steps.subject.outputs.has_summary == 'true'
-        uses: actions/attest@v4
+        uses: *attest
         with:
           subject-digest: sha256:${{ steps.subject.outputs.digest }}
           subject-name:   ${{ steps.subject.outputs.name }}

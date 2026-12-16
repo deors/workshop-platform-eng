@@ -95,6 +95,13 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  TOFU_VERSION: "1.12.13"
+  PIN_CHECKOUT: &checkout actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+  PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+
 jobs:
   validate:
     name: Validate inputs
@@ -215,22 +222,22 @@ jobs:
 
     steps:
       - name: Checkout infrastructure repo
-        uses: actions/checkout@v6
+        uses: *checkout
         with:
           repository: ${{ needs.validate.outputs.infra_repo_full }}
           path:       infra-repo
           token:      ${{ secrets.GH_PAT || github.token }}
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: *aws-credentials
         with:
           role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
           aws-region:     ${{ needs.validate.outputs.aws_region }}
 
       - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v2
+        uses: *setup-opentofu
         with:
-          tofu_version: "~1.12.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
 
       - name: OpenTofu destroy
@@ -477,7 +484,7 @@ jobs:
           gh api -X DELETE "repos/${APP_REPO_FULL}/environments/${TARGET_ENV}" --silent 2>/dev/null || true
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: *aws-credentials
         with:
           role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
           aws-region:     ${{ needs.validate.outputs.aws_region }}

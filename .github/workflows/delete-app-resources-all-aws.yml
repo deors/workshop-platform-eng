@@ -46,6 +46,10 @@ permissions:
   id-token: write
   contents: read
 
+# Versions used by every job in this file: steps alias these anchors.
+env:
+  PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+
 jobs:
   validate:
     name: Validate request
@@ -156,7 +160,7 @@ jobs:
       bucket_status: ${{ steps.delete_bucket.outputs.bucket_status }}
     steps:
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: *aws-credentials
         with:
           role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
           aws-region:     ${{ needs.validate.outputs.aws_region }}
