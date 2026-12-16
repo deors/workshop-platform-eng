@@ -336,6 +336,11 @@ Fix the cause shown in the log, then re-run the failed jobs: the destroy works
 from the kept state and removes what is left. Once it completes, the state
 blob is removed as usual.
 
+`Failed (state unreadable)` means `tofu state list` could not read the state
+blob, most often because the platform identity's login was refused (for
+example a federated credential created moments before the run). The
+group is still deleted; re-run the failed jobs once access works.
+
 `Skipped (infra repo not found)` means the infrastructure repository was
 deleted before the teardown; the group is still deleted, but resources outside
 it are not. Delete repositories only after the teardown has finished.

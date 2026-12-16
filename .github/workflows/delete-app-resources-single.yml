@@ -352,7 +352,18 @@ jobs:
             -backend-config="use_oidc=true" \
             -backend-config="use_azuread_auth=true"
 
-          STATE_COUNT=$(tofu state list 2>/dev/null | grep -c . || true)
+          # An unreadable state must fail the job, never pass as an empty one.
+          count_state() {
+            local list
+            if ! list=$(tofu state list); then
+              echo "::error::Cannot read the OpenTofu state" >&2
+              echo "destroy_status=Failed (state unreadable)" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            grep -c . <<<"$list" || true
+          }
+
+          STATE_COUNT=$(count_state)
           if [[ "$STATE_COUNT" -eq 0 ]]; then
             echo "No resources in state — nothing to destroy."
             echo "destroy_status=Nothing to destroy (empty state)" >> "$GITHUB_OUTPUT"
@@ -372,7 +383,7 @@ jobs:
             fi
           done
 
-          REMAINING=$(tofu state list 2>/dev/null | grep -c . || true)
+          REMAINING=$(count_state)
           if [[ "$REMAINING" -gt 0 ]]; then
             echo "::error::tofu destroy finished but ${REMAINING} resources remain in state:"
             tofu state list
