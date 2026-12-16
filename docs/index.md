@@ -223,6 +223,7 @@ operator                ┌─────────────────�
 │   ├── bootstrap-tfstate-azure.sh           # Idempotent az-cli state bootstrap (storage account)
 │   ├── bootstrap-tfstate-aws.sh             # Idempotent aws-cli state bootstrap (S3 bucket)
 │   ├── bootstrap-tfstate-gcp.sh             # Idempotent gcloud state bootstrap (Cloud Storage bucket)
+│   ├── checkov-evidence.sh                  # Checkov counts, versions and digests for the scan attestation and the issue comment (cloud-agnostic)
 │   ├── create-repo-from-template.sh         # Idempotent repo creation from a template, optionally pinned to a ref (cloud-agnostic)
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image, NVD API key (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
@@ -457,29 +458,39 @@ Remove `--dry-run` to apply. Both require `jq` plus that cloud's CLI.
 
 ## Attestations
 
-Every provision run leaves three signed, independently verifiable statements per
+Every provision run leaves four signed, independently verifiable statements per
 environment — [GitHub artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 (Sigstore, keyless; the signer is the workflow's own OIDC identity):
 
 | Attestation | Subject | Statement | Who checks it |
 |---|---|---|---|
+| **Checkov results** | the scan's SARIF report (digest) | `{environment, passed, failed, skipped, parsing_errors, checkov_version, config_file, config_sha256, custom_policies, infra_repo, infra_sha}` under the predicate type `<server>/<owner>/<repo>/attestations/checkov-results/v1`, on a failed scan too | anyone, after the fact |
 | **Plan provenance** | the `tfplan` binary (digest) | SLSA provenance: produced by this platform's provision workflow, in this run, from this commit | the `apply` job — it refuses a plan without an attestation from **this** workflow **in this run** |
 | **Plan source** | the same `tfplan` digest | `{environment, infra_repo, infra_sha}` under the predicate type `<server>/<owner>/<repo>/attestations/plan-source/v1`: the infrastructure commit the plan was computed from | anyone, after the fact |
 | **Verification results** | the same `tfplan` digest (standalone verify runs: the summary file) | `{environment, passed, failed, verify_script_sha256, infra_sha}` under the predicate type `<server>/<owner>/<repo>/attestations/verification-results/v1` | anyone, after the fact |
 
-Together they say: *this infrastructure was applied from exactly the plan that
-was signed, that plan was computed from this commit, and these are the checks it
-passed afterwards.* A run resolves the infrastructure repository's commit once,
-right after creating or finding the repository, and every job — Checkov, format
-check, plan, apply and verify — checks out that commit, so a push during the run
-changes nothing; the plan job fails if it checked out anything else. The run's
-tracking issue in the infrastructure repository links the commit. Attestations live in
-the platform repository and outlive the 7-day plan artifacts, so the evidence
-stays available once the files are gone.
+Together they say: *this commit passed this scan, the infrastructure was applied
+from exactly the plan that was signed, that plan was computed from the same
+commit, and these are the checks it passed afterwards.* The scan, plan-source
+and verification statements all carry the same `infra_sha`. A run resolves the
+infrastructure repository's commit once, right after creating or finding the
+repository, and every job — Checkov, format check, plan, apply and verify —
+checks out that commit, so a push during the run changes nothing; the plan job
+fails if it checked out anything else. The run's tracking issue in the
+infrastructure repository links the commit, and its run-summary comment reports
+the Checkov counts per environment next to the plan and verification results.
+Attestations live in the platform repository and outlive the 7-day artifacts, so
+the evidence stays available once the files are gone.
 
-Re-verify at any time with the GitHub CLI, against the downloaded artifact:
+Re-verify at any time with the GitHub CLI, against the downloaded artifact — the
+plan artifact holds `tfplan`, the `checkov-<cloud>-<app>-<env>` artifact holds
+`checkov-results.sarif`:
 
 ```bash
+gh attestation verify checkov-results.sarif --repo <owner>/<platform-repo> \
+  --predicate-type https://github.com/<owner>/<platform-repo>/attestations/checkov-results/v1 \
+  --format json --jq '.[].verificationResult.statement.predicate'
+
 gh attestation verify tfplan --repo <owner>/<platform-repo> \
   --signer-workflow <owner>/<platform-repo>/.github/workflows/provision-infrastructure-aws.yml
 
@@ -493,8 +504,8 @@ gh attestation verify tfplan --repo <owner>/<platform-repo> \
 ```
 
 Public repositories publish to the public Sigstore transparency log, permanently.
-The statements therefore carry digests, counts and the workflow identity only —
-never plan contents or variables. Note that the provenance of a manually
+The statements therefore carry digests, counts, versions and the workflow
+identity only — never plan contents, variables or scan findings. Note that the provenance of a manually
 dispatched run includes its `workflow_dispatch` inputs, as GitHub records them.
 
 ## Conventions
