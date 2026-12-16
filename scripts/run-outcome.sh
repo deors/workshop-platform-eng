@@ -11,7 +11,7 @@
 # Stage outcomes come from the jobs of the current run attempt. Jobs still in
 # progress (this one, and a reporting job running alongside it) are left out,
 # so the reporting jobs must run after every other job. A missing plan,
-# verification or access file is reported as unavailable, never fatal.
+# verification, scan or access file is reported as unavailable, never fatal.
 #
 # Usage: run-outcome.sh <infra-comment|app-comment|report>
 #
@@ -30,6 +30,7 @@
 #   INFRA_REPO_EXISTED true on a reconcile run                           (infra-comment)
 #   PLANS_DIR          holds <env>/plan-output.txt     (default: plans)  (infra-comment)
 #   VERIFY_DIR         holds <env>/verify-summary.txt  (default: verify) (infra-comment)
+#   CHECKOV_DIR        holds <env>/checkov-summary-<env>.txt (default: checkov) (infra-comment)
 #   REPO_EXISTED       true on a reconcile run                           (app-comment)
 #   ENV_RESULT         result of the configure-environments job          (app-comment)
 #   IDENTITY_LABEL     name of the cloud identity stage, e.g. Federated credentials (app-comment)
@@ -225,17 +226,24 @@ plan_counts() {
     "$(grep -oE '[0-9]+ to destroy' <<<"$line" | grep -oE '^[0-9]+' || echo 0)"
 }
 
+# Value of a key=value line in a summary file, "" when absent or not a count.
+summary_value() {
+  grep -E "^${1}=[0-9]+$" "$2" | tail -1 | cut -d= -f2 || true
+}
+
 infra_comment() {
   : "${ENVIRONMENTS_JSON:?}"
-  local plans="${PLANS_DIR:-plans}" verify="${VERIFY_DIR:-verify}"
-  local statuses="" env plan_file verify_file p a v add change destroy changes
+  local plans="${PLANS_DIR:-plans}" verify="${VERIFY_DIR:-verify}" scans="${CHECKOV_DIR:-checkov}"
+  local statuses="" env plan_file verify_file scan_file p a v add change destroy changes scan
   local total_add=0 total_change=0 total_destroy=0 total_pass=0 total_fail=0
-  local no_verify=""
+  local scan_pass=0 scan_fail=0 scan_skip=0
+  local no_verify="" no_scan=""
 
   while IFS= read -r env; do
     [[ -z "$env" ]] && continue
     plan_file="${plans}/${env}/plan-output.txt"
     verify_file="${verify}/${env}/verify-summary.txt"
+    scan_file="${scans}/${env}/checkov-summary-${env}.txt"
     p=$(env_result "Plan" "$env"); a=$(env_result "Apply" "$env"); v=$(env_result "Verify" "$env")
 
     changes=""
@@ -281,6 +289,22 @@ infra_comment() {
       fi
     fi
     [[ -f "$plan_file" ]] || line+=" · plan output not available"
+
+    scan=""
+    if [[ -f "$scan_file" ]]; then
+      local sp sf ss
+      sp=$(summary_value passed "$scan_file"); sf=$(summary_value failed "$scan_file"); ss=$(summary_value skipped "$scan_file")
+      if [[ -n "$sp" && -n "$sf" && -n "$ss" ]]; then
+        scan="passed ${sp} · failed ${sf} · skipped ${ss}"
+        scan_pass=$((scan_pass + sp)); scan_fail=$((scan_fail + sf)); scan_skip=$((scan_skip + ss))
+      fi
+    fi
+    if [[ -n "$scan" ]]; then
+      line+=" · Checkov: ${scan}"
+    else
+      line+=" · Checkov results not available"
+      no_scan+="${no_scan:+, }${env}"
+    fi
     statuses+="- \`${env}\` — ${line}"$'\n'
 
     if [[ -f "$verify_file" ]]; then
@@ -307,6 +331,7 @@ infra_comment() {
   echo "|---|---|"
   echo "| Provisioning | [#${RUN_ID}](${RUN_URL}) |"
   echo "| Cloud / region | ${CLOUD} · \`${REGION}\` |"
+  echo "| Checkov scan | passed ${scan_pass} · failed ${scan_fail} · skipped ${scan_skip}${no_scan:+ · results not available for ${no_scan}} |"
   echo "| Resources changed | + ${total_add} · ~ ${total_change} · - ${total_destroy} |"
   echo "| Verification tests | passed ${total_pass} · failed ${total_fail}${no_verify:+ · results not available for ${no_verify}} |"
   if [[ -n "${APP_ISSUE_URL:-}" ]]; then
@@ -362,7 +387,7 @@ app_comment() {
   echo "|---|---|"
   echo "| Provisioning | [#${RUN_ID}](${RUN_URL}) |"
   if [[ -n "${INFRA_ISSUE_URL:-}" ]]; then
-    echo "| Infrastructure tracking issue | ${INFRA_ISSUE_URL} (plan, apply and verification results) |"
+    echo "| Infrastructure tracking issue | ${INFRA_ISSUE_URL} (scan, plan, apply and verification results) |"
   fi
   echo "| Environment settings/secrets | \`${ENV_RESULT:-unknown}\` |"
   echo "| ${IDENTITY_LABEL:?} | \`${IDENTITY_RESULT:-unknown}\` |"

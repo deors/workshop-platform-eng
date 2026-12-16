@@ -86,7 +86,7 @@ permissions:
   id-token:          write
   contents:          read
   security-events:   write
-  # Sigstore attestations of the plan and of the verification results.
+  # Sigstore attestations of the scan, the plan and the verification results.
   attestations:      write
   artifact-metadata: write
 
@@ -545,6 +545,9 @@ jobs:
       fail-fast: false
       matrix:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
+    env:
+      # Prod uses the strict baseline; dev/staging use the relaxed config
+      CHECKOV_CONFIG: ${{ matrix.environment == 'prod' && '.checkov.yaml' || '.checkov.nonprod.yaml' }}
 
     steps:
       # Checked out at the workspace root: template Checkov configs may reference
@@ -556,16 +559,22 @@ jobs:
           ref: ${{ needs.create-infra-repo.outputs.infra_sha }}
           token: ${{ secrets.GH_PAT }}
 
+      # Only for the evidence script; outside the scanned directory.
+      - name: Checkout platform scripts
+        uses: actions/checkout@v6
+        with:
+          path:            platform-repo
+          sparse-checkout: scripts
+
       - name: Run Checkov
         id: checkov
         uses: bridgecrewio/checkov-action@v12
         with:
           directory:                 terraform/environments/${{ matrix.environment }}
           framework:                 terraform
-          # Prod uses the strict baseline; dev/staging use the relaxed config
-          config_file:               ${{ matrix.environment == 'prod' && '.checkov.yaml' || '.checkov.nonprod.yaml' }}
-          output_format:             cli,sarif
-          output_file_path:          console,checkov-results.sarif
+          config_file:               ${{ env.CHECKOV_CONFIG }}
+          output_format:             cli,sarif,json
+          output_file_path:          console,checkov-results.sarif,checkov-results.json
           download_external_modules: false
           soft_fail:                 false
 
@@ -575,6 +584,50 @@ jobs:
         with:
           sarif_file:      checkov-results.sarif
           category:        checkov-terraform-${{ needs.resolve-inputs.outputs.app_name }}-${{ matrix.environment }}
+
+      # ── Scan-results attestation ────────────────────────────────────────────
+      # A signed statement of the counts, the Checkov version, the config and
+      # custom-policy digests and the scanned commit, bound to the SARIF
+      # report. Emitted on failure too — a failed scan is evidence as well.
+      - name: Record scan results
+        id: evidence
+        if: always() && steps.checkov.outcome != 'skipped'
+        env:
+          CLOUD:       gcp
+          ENVIRONMENT: ${{ matrix.environment }}
+          CONFIG_FILE: ${{ env.CHECKOV_CONFIG }}
+          INFRA_REPO:  ${{ needs.resolve-inputs.outputs.infra_repo_full }}
+        run: platform-repo/scripts/checkov-evidence.sh
+
+      - name: Attest scan results
+        if: always() && steps.evidence.outputs.has_results == 'true'
+        uses: actions/attest@v4
+        with:
+          subject-digest: sha256:${{ steps.evidence.outputs.digest }}
+          subject-name:   ${{ steps.evidence.outputs.name }}
+          predicate-type: ${{ github.server_url }}/${{ github.repository }}/attestations/checkov-results/v1
+          predicate:      ${{ steps.evidence.outputs.predicate }}
+
+      # Read by the infra issue comment; the SARIF report is the attestation's
+      # subject, kept for re-verification.
+      - name: Upload scan results
+        if: always() && steps.evidence.outputs.has_results == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name:              checkov-gcp-${{ needs.resolve-inputs.outputs.app_name }}-${{ matrix.environment }}
+          retention-days:    7
+          if-no-files-found: warn
+          path: |
+            checkov-results.sarif
+            checkov-summary-${{ matrix.environment }}.txt
+
+      - name: Note how to re-verify
+        if: always() && steps.evidence.outputs.has_results == 'true'
+        env:
+          REPO:   ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          echo "- Checkov-results attestation bound to the run's \`checkov-results.sarif\` artifact — re-check with \`gh attestation verify checkov-results.sarif --repo ${REPO} --predicate-type ${SERVER}/${REPO}/attestations/checkov-results/v1\`" >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 6. OpenTofu format check (once, not per-environment)
@@ -852,6 +905,30 @@ jobs:
         uses: actions/checkout@v6
 
       # One download step per env — same artifact naming pattern as plan/verify.
+      - name: Download scan results (dev)
+        if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'dev')
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: checkov-gcp-${{ needs.resolve-inputs.outputs.app_name }}-dev
+          path: checkov/dev
+
+      - name: Download scan results (staging)
+        if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'staging')
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: checkov-gcp-${{ needs.resolve-inputs.outputs.app_name }}-staging
+          path: checkov/staging
+
+      - name: Download scan results (prod)
+        if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'prod')
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: checkov-gcp-${{ needs.resolve-inputs.outputs.app_name }}-prod
+          path: checkov/prod
+
       - name: Download plan artifact (dev)
         if: contains(fromJson(needs.resolve-inputs.outputs.environments), 'dev')
         continue-on-error: true
