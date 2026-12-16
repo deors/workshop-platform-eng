@@ -150,14 +150,20 @@ infrastructure run is required, but explain how you verified the change.
 
 ### GitHub Actions workflows
 
-- Pin every third-party action to a full commit SHA with its release as a
-  trailing comment, and define it once per workflow: the top-level `env:`
-  block anchors each pin (`PIN_CHECKOUT: &checkout actions/checkout@<sha> #
-  v6.1.0`) and steps alias it (`uses: *checkout`). Every workflow uses the
-  same SHA for an action, so the pin blocks can be compared side by side.
-  Dependabot proposes updates as pull requests; a Checkov action upgrade
-  changes the scanner version, so review it against the per-environment
-  check baseline before merging.
+- Reference every third-party action by its exact release tag, defined once
+  per workflow: the top-level `env:` block anchors each version
+  (`PIN_CHECKOUT: &checkout actions/checkout@v6.1.0`) and steps alias it
+  (`uses: *checkout`). Every workflow uses the same release of an action, so
+  the blocks can be compared side by side.
+- `.github/workflows/actions.lock` maps each release to the commit that runs,
+  including actions that composite actions call. After editing a version by
+  hand, run `gh actions-lock` (extension `github/gh-actions-lock`) and commit
+  the lockfile; `gh actions-lock --verify-local` checks it offline. The
+  runner refuses a workflow whose actions are missing from the lockfile.
+- Dependabot proposes updates as pull requests that change the version and
+  the lockfile together. A Checkov action upgrade changes the scanner
+  version, so review it against the per-environment check baseline before
+  merging.
 - The OpenTofu version is pinned to an exact release in the same block
   (`TOFU_VERSION`) and read by every `setup-opentofu` step. Keep it identical
   across workflows and within the templates' `required_version` constraint;
