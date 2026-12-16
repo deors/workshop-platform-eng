@@ -1280,6 +1280,11 @@ jobs:
       matrix:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
     steps:
+      - name: Checkout (for helper scripts)
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
       - name: Azure login (OIDC)
         uses: azure/login@v3
         with:
@@ -1322,9 +1327,15 @@ jobs:
           }
           echo "Ensuring federated credential for subject '${SUBJECT}' on App Registration '${APP_ID}'…"
 
+          source scripts/entra-retry.sh
+          if ! LIST=$(entra_retry az ad app federated-credential list --id "$APP_ID" -o json); then
+            report "not registered — could not list the existing credentials"
+            echo "::error::Could not list the federated credentials of App Registration '${APP_ID}' (error above)."
+            exit 1
+          fi
+
           # Idempotent: skip if a credential with this exact subject already exists.
-          EXISTING=$(az ad app federated-credential list --id "$APP_ID" \
-            --query "[?subject=='${SUBJECT}'].id | [0]" -o tsv 2>/dev/null || true)
+          EXISTING=$(jq -r --arg s "$SUBJECT" '[.[] | select(.subject == $s)][0].id // empty' <<<"$LIST")
           if [[ -n "$EXISTING" ]]; then
             echo "Federated credential for subject '${SUBJECT}' already registered on App Registration '${APP_ID}' — nothing to do"
             report "already present"
@@ -1343,8 +1354,7 @@ jobs:
           # does not repoint or delete an existing identity credential;
           # that is an operator's decision. Fail with everything the team
           # needs to make it.
-          STALE_SUBJECT=$(az ad app federated-credential list --id "$APP_ID" \
-            --query "[?name=='${NAME}'].subject | [0]" -o tsv 2>/dev/null || true)
+          STALE_SUBJECT=$(jq -r --arg n "$NAME" '[.[] | select(.name == $n)][0].subject // empty' <<<"$LIST")
           if [[ -n "$STALE_SUBJECT" ]]; then
             report "not registered — stale credential conflict (see below)"
             {
@@ -1374,15 +1384,14 @@ jobs:
             exit 1
           fi
 
-          az ad app federated-credential create --id "$APP_ID" --parameters @<(cat <<JSON
-          {
-            "name":      "${NAME}",
-            "issuer":    "https://token.actions.githubusercontent.com",
-            "subject":   "${SUBJECT}",
-            "audiences": ["api://AzureADTokenExchange"]
-          }
-          JSON
-          )
+          PARAMS=$(mktemp)
+          jq -n --arg n "$NAME" --arg s "$SUBJECT" '{
+            name: $n,
+            issuer: "https://token.actions.githubusercontent.com",
+            subject: $s,
+            audiences: ["api://AzureADTokenExchange"]
+          }' > "$PARAMS"
+          entra_retry az ad app federated-credential create --id "$APP_ID" --parameters "@${PARAMS}"
           echo "Registered federated credential '${NAME}' for subject '${SUBJECT}' on App Registration '${APP_ID}'"
           report "registered"
 
