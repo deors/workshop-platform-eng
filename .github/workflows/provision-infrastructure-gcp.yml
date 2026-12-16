@@ -547,8 +547,8 @@ jobs:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
 
     steps:
-      # Checked out at the workspace root: the template's Checkov configs load
-      # its custom policies from `checkov/` by a path relative to the repo root.
+      # Checked out at the workspace root: template Checkov configs may reference
+      # repository-relative paths, such as custom policy directories.
       - name: Checkout infrastructure repo
         uses: actions/checkout@v6
         with:
