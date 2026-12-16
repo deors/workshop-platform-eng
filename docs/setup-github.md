@@ -26,6 +26,8 @@ Estimated time: **5–10 minutes**.
   approval gates on `prod`.
 - A `GH_PAT` secret so the workflows can act on the *application* repository
   they create (only needed for full mode — see step 4).
+- An `NVD_API_KEY` secret that the workflows copy to each application
+  repository for its dependency scan (only needed for full mode — see step 5).
 
 ---
 
@@ -138,8 +140,8 @@ Provide a Personal Access Token (or a GitHub App installation token) as a
 Create one at <https://github.com/settings/tokens?type=beta> (fine-grained,
 recommended) with the target organization and `Administration: Read and write`,
 `Contents: Read and write`, `Issues: Read and write`, `Actions: Read and write`,
-`Variables: Read and write`, `Environments: Read and write` repository
-permissions. Save it as the `GH_PAT` secret on this platform repo.
+`Secrets: Read and write`, `Variables: Read and write`,
+`Environments: Read and write` repository permissions. Save it as the `GH_PAT` secret on this platform repo.
 
 > **Why a PAT and not the workflow token?** GitHub deliberately scopes
 > `GITHUB_TOKEN` to the repository running the workflow. Cross-repo writes
@@ -147,7 +149,33 @@ permissions. Save it as the `GH_PAT` secret on this platform repo.
 
 ---
 
-## Step 5 — Enable GitHub Pages (optional)
+## Step 5 — Provide an `NVD_API_KEY` secret for the application's CI
+
+> **Infra-only runs:** like `GH_PAT`, this secret is only needed when the run
+> creates an application repository (`app_template_repo` provided).
+
+The application template's CI scans its dependencies against the NVD
+vulnerability database. Without an API key the NVD rate-limits the download,
+and the first CI run of a new repository, which starts with no cached data,
+fails. Secrets are not copied from a template repository, so the platform
+holds the key and sets it as the `NVD_API_KEY` secret on every application
+repository it creates. Re-running the provisioning of an existing application
+refreshes it.
+
+[Request a key from NVD](https://nvd.nist.gov/developers/request-an-api-key),
+then save it on this platform repo:
+
+```bash
+gh secret set NVD_API_KEY
+```
+
+`gh` prompts for the value, so it stays out of your shell history. The
+preflight check fails runs with an application phase while this secret is
+missing, before anything is created.
+
+---
+
+## Step 6 — Enable GitHub Pages (optional)
 
 The `docs/` folder doubles as the platform's documentation site and hosts the
 self-service provisioning forms. To publish it, see

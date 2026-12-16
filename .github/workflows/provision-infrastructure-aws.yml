@@ -360,6 +360,7 @@ jobs:
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
           REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.aws_registry_secret_arn }}
           REGISTRY_USER:        ${{ github.actor }}
+          NVD_API_KEY_SET:      ${{ secrets.NVD_API_KEY != '' }}
         run: |
           scripts/preflight-inputs.sh
 
@@ -968,6 +969,18 @@ jobs:
             -F can_approve_pull_request_reviews=false \
             --silent
           echo "Default workflow permissions on ${REPO_FULL} set to 'write'"
+
+      # The application's CI reads NVD_API_KEY to download the vulnerability
+      # data. Set on every run, so a re-run refreshes it. The value goes
+      # through stdin, never the command line.
+      - name: Set NVD API key secret
+        env:
+          GH_TOKEN:    ${{ secrets.GH_PAT }}
+          REPO_FULL:   ${{ needs.resolve-inputs.outputs.app_repo_full }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          printf '%s' "${NVD_API_KEY}" | gh secret set NVD_API_KEY --repo "${REPO_FULL}"
+          echo "Secret NVD_API_KEY set on ${REPO_FULL}"
 
       - name: Summary
         env:
