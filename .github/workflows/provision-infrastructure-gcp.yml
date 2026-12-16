@@ -591,11 +591,15 @@ jobs:
       - name: Upload SARIF to GitHub Security tab
         # Runs on a failed scan too, so its findings reach the Security tab; skipped
         # when Checkov wrote no report.
+        # ref and sha are explicit: the workspace root holds the infrastructure
+        # repo, whose commit does not exist in this repository.
         if: always() && hashFiles('checkov-results.sarif') != ''
         uses: *upload-sarif
         with:
           sarif_file:      checkov-results.sarif
           category:        checkov-terraform-${{ needs.resolve-inputs.outputs.app_name }}-${{ matrix.environment }}
+          ref:             ${{ github.ref }}
+          sha:             ${{ github.sha }}
 
       # ── Scan-results attestation ────────────────────────────────────────────
       # A signed statement of the counts, the Checkov version, the config and
