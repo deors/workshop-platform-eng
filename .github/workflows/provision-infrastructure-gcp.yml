@@ -410,6 +410,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       infra_repo_existed: ${{ steps.create.outputs.repo_existed }}
+      # The one commit every later checkout of the infra repo in this run uses.
+      infra_sha:          ${{ steps.create.outputs.head_sha }}
+      infra_template_sha: ${{ steps.create.outputs.template_sha }}
 
     steps:
       - name: Checkout (for helper scripts)
@@ -433,6 +436,7 @@ jobs:
         env:
           REPO_FULL: ${{ needs.resolve-inputs.outputs.infra_repo_full }}
           EXISTED:   ${{ steps.create.outputs.repo_existed }}
+          HEAD_SHA:  ${{ steps.create.outputs.head_sha }}
         run: |
           {
             echo "## Infrastructure repository"
@@ -443,6 +447,8 @@ jobs:
               echo ""
               echo "Created [\`$REPO_FULL\`](https://github.com/$REPO_FULL) from template."
             fi
+            echo ""
+            echo "Every job of this run uses commit [\`${HEAD_SHA:0:7}\`](https://github.com/$REPO_FULL/commit/$HEAD_SHA)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
@@ -468,6 +474,9 @@ jobs:
           INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
           INFRA_TEMPLATE:     ${{ needs.resolve-inputs.outputs.infra_template_repo }}
           INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
+          INFRA_SHA:          ${{ needs.create-infra-repo.outputs.infra_sha }}
+          INFRA_TEMPLATE_REF: ${{ needs.resolve-inputs.outputs.infra_template_ref }}
+          INFRA_TEMPLATE_SHA: ${{ needs.create-infra-repo.outputs.infra_template_sha }}
           PROVISION_URL:      ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
@@ -489,6 +498,12 @@ jobs:
             echo "## Infrastructure repository"
             echo
             echo "${REPO_LINE}"
+            echo
+            echo "Commit: [\`${INFRA_SHA:0:7}\`](https://github.com/${INFRA_REPO_FULL}/commit/${INFRA_SHA}) — every job of this run scans, plans, applies and verifies this commit."
+            if [[ -n "$INFRA_TEMPLATE_SHA" ]]; then
+              echo
+              echo "Template ref \`${INFRA_TEMPLATE_REF}\` resolved to [\`${INFRA_TEMPLATE_SHA:0:7}\`](https://github.com/${INFRA_TEMPLATE}/commit/${INFRA_TEMPLATE_SHA})."
+            fi
             echo
             echo "Cloud: GCP · Region: \`${GCP_REGION}\`"
             echo
@@ -538,6 +553,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: ${{ needs.resolve-inputs.outputs.infra_repo_full }}
+          ref: ${{ needs.create-infra-repo.outputs.infra_sha }}
           token: ${{ secrets.GH_PAT }}
 
       - name: Run Checkov
@@ -573,6 +589,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: ${{ needs.resolve-inputs.outputs.infra_repo_full }}
+          ref: ${{ needs.create-infra-repo.outputs.infra_sha }}
           path: infra-repo
           token: ${{ secrets.GH_PAT }}
 

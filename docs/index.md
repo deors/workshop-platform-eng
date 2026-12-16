@@ -457,17 +457,23 @@ Remove `--dry-run` to apply. Both require `jq` plus that cloud's CLI.
 
 ## Attestations
 
-Every provision run leaves two signed, independently verifiable statements per
+Every provision run leaves three signed, independently verifiable statements per
 environment — [GitHub artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 (Sigstore, keyless; the signer is the workflow's own OIDC identity):
 
 | Attestation | Subject | Statement | Who checks it |
 |---|---|---|---|
 | **Plan provenance** | the `tfplan` binary (digest) | SLSA provenance: produced by this platform's provision workflow, in this run, from this commit | the `apply` job — it refuses a plan without an attestation from **this** workflow **in this run** |
-| **Verification results** | the same `tfplan` digest (standalone verify runs: the summary file) | `{environment, passed, failed, verify_script_sha256}` under the predicate type `<server>/<owner>/<repo>/attestations/verification-results/v1` | anyone, after the fact |
+| **Plan source** | the same `tfplan` digest | `{environment, infra_repo, infra_sha}` under the predicate type `<server>/<owner>/<repo>/attestations/plan-source/v1`: the infrastructure commit the plan was computed from | anyone, after the fact |
+| **Verification results** | the same `tfplan` digest (standalone verify runs: the summary file) | `{environment, passed, failed, verify_script_sha256, infra_sha}` under the predicate type `<server>/<owner>/<repo>/attestations/verification-results/v1` | anyone, after the fact |
 
 Together they say: *this infrastructure was applied from exactly the plan that
-was signed, and these are the checks it passed afterwards.* Attestations live in
+was signed, that plan was computed from this commit, and these are the checks it
+passed afterwards.* A run resolves the infrastructure repository's commit once,
+right after creating or finding the repository, and every job — Checkov, format
+check, plan, apply and verify — checks out that commit, so a push during the run
+changes nothing; the plan job fails if it checked out anything else. The run's
+tracking issue in the infrastructure repository links the commit. Attestations live in
 the platform repository and outlive the 7-day plan artifacts, so the evidence
 stays available once the files are gone.
 
@@ -480,6 +486,10 @@ gh attestation verify tfplan --repo <owner>/<platform-repo> \
 gh attestation verify tfplan --repo <owner>/<platform-repo> \
   --predicate-type https://github.com/<owner>/<platform-repo>/attestations/verification-results/v1 \
   --format json --jq '.[].verificationResult.statement.predicate'
+
+gh attestation verify tfplan --repo <owner>/<platform-repo> \
+  --predicate-type https://github.com/<owner>/<platform-repo>/attestations/plan-source/v1 \
+  --format json --jq '.[].verificationResult.statement.predicate.infra_sha'
 ```
 
 Public repositories publish to the public Sigstore transparency log, permanently.
