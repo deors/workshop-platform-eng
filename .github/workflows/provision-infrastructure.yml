@@ -1008,9 +1008,9 @@ jobs:
   #    The workflow can be re-invoked any number of times — typically once per
   #    environment as it is rolled out. On re-runs the repo already exists and
   #    creation is skipped, but environment configuration and federated
-  #    credential registration still run (they're idempotent). The bootstrap
-  #    issue, CI observation and final comment are only emitted on first
-  #    creation.
+  #    credential registration still run (they're idempotent). The tracking
+  #    issue and its outcome comment are emitted on every run; the first CI
+  #    run is started and observed only on first creation.
   #
   #    Actions stays disabled on a new repo until `observe-ci` starts its first
   #    CI run, so no run deploys before the environments and the cloud identity
@@ -1082,10 +1082,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 12. Per-run tracking issue in the application repository. Covers only
-  #     app-specific outcomes: whether the repo was created or already existed,
-  #     and (via a follow-up comment at the end of every run) its outcome.
-  #     Infrastructure details are tracked separately in the infra repo issue.
+  # 12. Open a per-run tracking issue in the application repository.
+  #     Created right after the app repo is available (new or existing).
+  #     comment-app-issue posts the outcome of the run as a follow-up
+  #     comment at the end of every run, whatever its result.
   # ────────────────────────────────────────────────────────────────────────────
   create-app-issue:
     name: Create app repo issue
@@ -1249,7 +1249,6 @@ jobs:
           TID:          ${{ needs.resolve-inputs.outputs.azure_tenant_id }}
           SUB:          ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
           CID:          ${{ needs.resolve-inputs.outputs.azure_client_id }}
-          REGISTRY:     ${{ needs.resolve-inputs.outputs.container_registry_url }}
         run: |
           # 1. Create the environment (PUT is idempotent — 200 if it already exists).
           gh api -X PUT "repos/${REPO_FULL}/environments/${ENV}" --silent
@@ -1270,6 +1269,7 @@ jobs:
               -f "name=${name}" -f "value=${value}" --silent
           }
 
+          set_var AZURE_REGION          "$AZURE_REGION"
           set_var AZURE_TENANT_ID       "$TID"
           set_var AZURE_SUBSCRIPTION_ID "$SUB"
           set_var AZURE_CLIENT_ID       "$CID"

@@ -39,7 +39,7 @@ esac
 : "${REPO_FULL:?}" "${REPO_EXISTED:?}" "${TEMPLATE_REPO:?}" "${APP_NAME:?}"
 : "${CLOUD:?}" "${REGION:?}" "${ENVIRONMENTS_JSON:?}"
 : "${GITHUB_SERVER_URL:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_NUMBER:?}"
-[[ "$KIND" == "app" ]] || : "${INFRA_SHA:?}"
+if [[ "$KIND" == "infra" ]]; then : "${INFRA_SHA:?}"; fi
 
 ENV_LIST=$(jq -r 'join(", ")' <<<"$ENVIRONMENTS_JSON")
 RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
