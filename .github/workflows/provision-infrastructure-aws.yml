@@ -1355,10 +1355,8 @@ jobs:
               | .value | if type == "array" then .[] else . end
             ] | .[]' <<<"$CURRENT")
 
-          # A recreated repo presents a new immutable ID, so the subject
-          # registered for the old repo can never be presented again. This
-          # workflow deliberately does not remove existing trust subjects; that
-          # is an operator's decision, so stale subjects are only reported.
+          # Subjects for this repo and environment with different IDs (a recreated
+          # repo) are stale; they are reported, never removed.
           OWNER_RE=$(sed 's/[.]/\\./g' <<<"${REPO_FULL%%/*}")
           NAME_RE=$(sed 's/[.]/\\./g' <<<"${REPO_FULL#*/}")
           STALE=$(grep -E "^repo:${OWNER_RE}(@[0-9]+)?/${NAME_RE}(@[0-9]+)?:environment:${ENV}$" <<<"$SUBS" \
