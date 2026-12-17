@@ -442,6 +442,70 @@ workshop baseline.
 
 ---
 
+### Registry pull credentials (private registries)
+
+Skip this when your images are public, or pulled from Azure Container
+Registry with managed identity. When they live in a private username + token
+registry — for example GHCR packages of private or internal repositories,
+the template image used on first provision included, or a private Docker Hub
+repository — App Service pulls them with a username and a token. The token
+never passes through the platform: it is stored in a Key Vault secret, and a
+run carries only the username and the secret's **resource ID**. The webapp
+template grants the app's managed identity `Get` on that vault and sets the
+registry password to a Key Vault reference that App Service resolves at
+pull time. Writing that access policy is a control-plane change the SP's
+`Contributor` role already covers.
+
+**1. Create the registry vault once.** It must be in the **same subscription**
+as the workloads, use the **access-policy** permission model (the template
+rejects an RBAC vault at plan), and hold **registry credentials only** —
+access policies are vault-wide, so every app granted on it can read every
+secret in it:
+
+```bash
+az group create --name rg-platform-registry --location <region>
+az keyvault create \
+  --name                       <vault> \
+  --resource-group             rg-platform-registry \
+  --location                   <region> \
+  --enable-rbac-authorization  false
+```
+
+The CLI gives the signed-in user full secret permissions on a new
+access-policy vault. Anyone else who stores tokens in it needs
+`az keyvault set-policy --name <vault> --upn <user> --secret-permissions get list set`.
+
+**2. Store the token.** For GHCR, a GitHub token with only the
+`read:packages` scope whose owner can read the packages. Read it without
+echoing and pipe it in, so it never lands in the shell history or the
+process list (`-o none` keeps the CLI from printing the stored value back):
+
+```bash
+read -rs TOKEN
+printf '%s' "$TOKEN" | az keyvault secret set --vault-name <vault> --name <name> --file /dev/stdin -o none
+unset TOKEN
+```
+
+Rotation is a new version of the same secret: the reference carries no
+version, so App Service uses the latest one (restart the app to apply it at
+once).
+
+**3. Build the secret's resource ID.** The run needs the ARM resource ID, not
+the `https://<vault>.vault.azure.net/secrets/<name>` URI that
+`az keyvault secret show` prints — the run rejects the URI:
+
+```bash
+echo "$(az keyvault show --name <vault> --query id -o tsv)/secrets/<name>"
+# /subscriptions/<sub>/resourceGroups/rg-platform-registry/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>
+```
+
+**4. Pass the pair.** Give `container_registry_username` and
+`azure_registry_secret_id` on each run, or set them once as the
+organization default (see *Lock in the target cloud* below). Set both or
+neither: a run with only one of them fails in *Resolve inputs*. Like
+`container_registry_url`, they take effect only when the app is created —
+reconcile runs do not change the registry settings of an existing app.
+
 ## Step 4 — Trigger the first run
 
 In the GitHub UI: **Actions → Azure - Provision & Reconcile Application
@@ -461,15 +525,19 @@ Resources → Run workflow**, and provide:
 | `app_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the app template |
 | `container_image` | yes | image reference **without** the registry host, e.g. `deors/template-helloworld-express:sha-af53b68`. The archetype fixes the container contract — port 8080, health endpoint `/health`; the image must follow it |
 | `container_registry_url` | no | _(leave empty — defaults to `ghcr.io`)_ registry host for the image |
+| `container_registry_username` | no* | username for a private username + token registry, paired with `azure_registry_secret_id` — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_USERNAME` |
+| `azure_registry_secret_id` | no* | resource ID of the Key Vault secret holding the registry token, from *Registry pull credentials* above — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_SECRET_ID` |
 | `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ the workflow must accept `workflow_dispatch` |
 
 > **Reconcile caveat.** `container_image` only matters on the first apply —
-> afterwards CI/CD workflows own the deployed container image.
+> afterwards CI/CD workflows own the deployed container image. The registry
+> inputs likewise apply only when the app is created.
 
 \* **no\*** = optional *per run*, but a value must come from somewhere: the
 input always overrides the repository variable, and when neither is present
 the run fails fast naming both ways to supply it. See *Lock in the target
-cloud* below.
+cloud* below. The two registry inputs are the exception: with neither set the
+run pulls without credentials.
 
 ### Lock in the target cloud (recommended)
 
@@ -482,6 +550,15 @@ gh variable set PROVISION_AZURE_TENANT_ID       -R <org>/<platform-repo> --body 
 gh variable set PROVISION_AZURE_SUBSCRIPTION_ID -R <org>/<platform-repo> --body "<subscription-guid>"
 gh variable set PROVISION_AZURE_CLIENT_ID       -R <org>/<platform-repo> --body "<client-guid>"
 gh variable set PROVISION_AZURE_REGION          -R <org>/<platform-repo> --body "westeurope"
+```
+
+When the organization's images are private, also set the registry pair —
+the username and the secret resource ID from *Registry pull credentials*
+above (both, or neither):
+
+```bash
+gh variable set PROVISION_AZURE_REGISTRY_USERNAME  -R <org>/<platform-repo> --body "<registry-user>"
+gh variable set PROVISION_AZURE_REGISTRY_SECRET_ID -R <org>/<platform-repo> --body "/subscriptions/<sub>/resourceGroups/rg-platform-registry/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>"
 ```
 
 A per-run input always overrides the variable (the provisioning form hides
@@ -501,7 +578,7 @@ marked _(app phase)_ only appear when `app_template_repo` is provided.
 
 ```
 Resolve inputs                    ✓ validated inputs, derived sttf<app><sub>
-Preflight checks                  ✓ template repos + pinned refs exist, container image anonymously pullable, NVD API key set (app phase), environment promotion order respected
+Preflight checks                  ✓ template repos + pinned refs exist, container image pullable (anonymously, or with the platform's GitHub token for ghcr.io when registry credentials are set), NVD API key set (app phase), environment promotion order respected
 Checkov · {env}                   ✓ no findings
 OpenTofu fmt check                ✓ formatting clean
 Bootstrap tfstate storage         ✓ rg-test-webapp-tfstate + storage account + container
@@ -534,8 +611,9 @@ registrations and their client IDs, the environment's Key Vault
 read the end-to-end test credentials, and how people get access — a
 directory administrator assigns them under Enterprise applications →
 `app-<app>-<env>` → Users and groups (unassigned users get `AADSTS50105`;
-Global Administrators are exempt). Secret values never appear in logs or
-summaries.
+Global Administrators are exempt). Runs with registry credentials add the
+registry username and the token's Key Vault secret resource ID. Secret values
+never appear in logs or summaries.
 
 When `app_template_repo` is provided, the run also creates the application
 repository from your template, configures its GitHub Environments + variables

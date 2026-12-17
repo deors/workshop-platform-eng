@@ -326,6 +326,22 @@
         </div>
 
         <div>
+          <label for="container_registry_username">Registry username <span class="hint" style="display:inline;">(optional override)</span></label>
+          <input type="text" id="container_registry_username" name="container_registry_username"
+                 placeholder="registry-user" />
+          <span class="hint">For private username + token registries (private GHCR, Docker Hub), together with the secret ID. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME</code>, or public images and ACR. Ignored on reconcile runs.</span>
+        </div>
+
+        <div>
+          <label for="azure_registry_secret_id">Registry token secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
+          <input type="text" id="azure_registry_secret_id" name="azure_registry_secret_id"
+                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
+                 pattern="^/.+$" />
+          <span class="hint">Resource ID of the Key Vault secret holding the registry token. The token goes into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_SECRET_ID</code>. Ignored on reconcile runs.</span>
+          <div class="field-error" data-for="azure_registry_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
+        </div>
+
+        <div>
           <label for="ci_workflow_file">CI workflow file <span class="hint" style="display:inline;">(optional)</span></label>
           <input type="text" id="ci_workflow_file" name="ci_workflow_file" placeholder="ci.yml" />
           <span class="hint">Filename inside the application repo; must accept <code>workflow_dispatch</code>. Default <code>ci.yml</code>.</span>
@@ -441,6 +457,7 @@
       });
     }
     ['infra_template_ref', 'app_template_repo', 'app_template_ref',
+     'container_registry_username', 'azure_registry_secret_id',
      'ci_workflow_file'].forEach(id => {
       if (v(id)) payload.client_payload[id] = v(id);
     });
