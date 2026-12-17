@@ -1355,6 +1355,25 @@ jobs:
               | .value | if type == "array" then .[] else . end
             ] | .[]' <<<"$CURRENT")
 
+          # A recreated repo presents a new immutable ID, so the subject
+          # registered for the old repo can never be presented again. This
+          # workflow deliberately does not remove existing trust subjects; that
+          # is an operator's decision, so stale subjects are only reported.
+          OWNER_RE=$(sed 's/[.]/\\./g' <<<"${REPO_FULL%%/*}")
+          NAME_RE=$(sed 's/[.]/\\./g' <<<"${REPO_FULL#*/}")
+          STALE=$(grep -E "^repo:${OWNER_RE}(@[0-9]+)?/${NAME_RE}(@[0-9]+)?:environment:${ENV}$" <<<"$SUBS" \
+                    | grep -vxF "$SUBJECT" || true)
+          while IFS= read -r S; do
+            [[ -z "$S" ]] && continue
+            FIX=$(printf "aws iam get-role --role-name %s --query Role.AssumeRolePolicyDocument --output json | jq --arg s '%s' 'del(.Statement[].Condition[]?[]?[]? | select(. == \$s))' > trust-policy.json && aws iam update-assume-role-policy --role-name %s --policy-document file://trust-policy.json" \
+                    "$ROLE_NAME" "$S" "$ROLE_NAME")
+            echo "::warning::Stale OIDC trust subject for ${REPO_FULL} / ${ENV} (the repo was likely deleted and recreated): ${S}. Remove it with: ${FIX}"
+          done <<<"$STALE"
+          OUTCOME_SUFFIX=""
+          if [[ -n "$STALE" ]]; then
+            OUTCOME_SUFFIX=" — stale entry reported (see warnings)"
+          fi
+
           # A StringLike entry may already cover this subject via a wildcard
           # (e.g. `repo:owner/*:environment:*`). bash glob matching in `case`
           # has the same semantics as IAM's `*` / `?`, and a literal pattern
@@ -1371,7 +1390,7 @@ jobs:
 
           if [[ "$ALREADY" == "true" ]]; then
             echo "Trust subject '${SUBJECT}' already registered on role '${ROLE_NAME}' — nothing to do"
-            report "already present"
+            report "already present${OUTCOME_SUFFIX}"
             exit 0
           fi
 
@@ -1404,7 +1423,7 @@ jobs:
             --role-name "$ROLE_NAME" \
             --policy-document "$UPDATED"
           echo "Registered trust subject '${SUBJECT}' on role '${ROLE_NAME}'"
-          report "registered"
+          report "registered${OUTCOME_SUFFIX}"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 16. Start the first CI run of a new app repo and observe it.
