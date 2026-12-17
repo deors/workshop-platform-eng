@@ -42,36 +42,34 @@ template-repo permissions; once dispatched, the workflow uses the platform's
 ### CI in the new app repo fails with `denied: permission_denied: write_package`
 
 The container push to GHCR (`docker push ghcr.io/<owner>/<repo>:<tag>`) is
-rejected even though the platform workflow set the new repo's default
-workflow permissions to `write`. Common causes, in rough order of frequency:
+rejected. The new repository keeps GitHub's read-only default for the
+workflow token, and that is not the cause: a job's `permissions:` block
+grants what it lists whatever the default. Common causes, in rough order of
+frequency:
 
-1. **The CI workflow declares its own `permissions:` block** that omits
-   `packages: write`. The block replaces the default — it doesn't merge with
-   it. The workflow must include all the scopes it needs, e.g.
-   `contents: read`, `packages: write`, `id-token: write`.
+1. **A pre-existing GHCR package linked to a different repo (or unlinked).**
+   If a package with the same name already exists in the owner's namespace
+   from a deleted repo or earlier experiment, GHCR refuses pushes from this
+   repo even with correct permissions. Re-using an application name hits
+   this. Visit `https://github.com/orgs/<owner>/packages` (or
+   `/users/<owner>/packages`), open the package's settings and either
+   **delete** it or use **Manage Actions access** to give the new repository
+   write access.
 
-2. **The login step uses the wrong token or username.** For `docker
+2. **The pushing job does not declare `packages: write`.** A `permissions:`
+   block replaces the default instead of merging with it, and a job without
+   one gets the read-only default. The workflow or job that pushes must list
+   every scope it needs, e.g. `contents: read`, `packages: write`,
+   `id-token: write`.
+
+3. **The login step uses the wrong token or username.** For `docker
    login ghcr.io`, expect `username: ${{ github.actor }}` and
    `password: ${{ secrets.GITHUB_TOKEN }}` — typos or a stale PAT will fail
    with the same `denied` error.
 
-3. **Org-level setting overrides the repo setting.** Org admins can lock
-   workflow permissions at *Settings → Actions → General* with override
-   disabled. The repo-level PUT is silently ignored. Ask the org admin to
-   allow per-repo overrides or set the org default to `write`.
-
 4. **Image namespace mismatch.** GHCR only accepts pushes to
    `ghcr.io/<owner>/<name>` where `<owner>` matches the repo owner. A tag
    computed against a different org/user is rejected.
-
-5. **A pre-existing GHCR package linked to a different repo (or unlinked).**
-   If a package with the same name already exists in the owner's namespace
-   from a deleted repo or earlier experiment, GHCR refuses pushes from this
-   repo even with correct permissions. Visit
-   `https://github.com/orgs/<owner>/packages` (or
-   `/users/<owner>/packages`), open the package's settings and either
-   **delete** it or use **Manage Actions access** to link it to the new
-   repository.
 
 Useful diagnostic command:
 
