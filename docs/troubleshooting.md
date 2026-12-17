@@ -77,6 +77,26 @@ Useful diagnostic command:
 gh run view <run-id> -R <owner>/<app> --log-failed
 ```
 
+### Preflight — the container image check fails or warns
+
+Preflight checks the image anonymously against its registry: the platform
+holds no registry credentials and never uses its own GitHub token for this.
+The detail line quotes the registry's answer.
+
+- **`not found — the registry has no such repository, tag or digest`**: the
+  registry is readable anonymously and the reference does not exist. Fix the
+  image name or tag.
+- **`not pullable anonymously and the run has no registry credentials`**: the
+  image is private (or, on registries that answer both cases alike, does not
+  exist). Pass the run's registry credentials, or fix the image reference.
+- **Warning `requires authentication, so preflight could not verify that it
+  exists`**: the image is private and the run has registry credentials. The
+  run continues; the first deploy pulls with those credentials and its verify
+  step confirms the pull. If the app then fails to pull, see the
+  unauthorized-pull entries under *Cloud integration and login*.
+- **`could not check … registry unreachable`**: the registry host is wrong or
+  was not reachable from the runner. Check `container_registry_url`.
+
 ### Checkov reports new findings after a Terraform change
 
 The `checkov` job gates every provisioning run and is scanned per environment:
@@ -406,7 +426,9 @@ could not authenticate the pull. Check, in order:
    secret name in the resource ID matches the stored secret.
 
 A 404 from the registry is a different problem: the image or tag does not
-exist — the preflight check catches that before anything is created.
+exist. Preflight catches that for public images only; a private image cannot
+be checked anonymously, so a mistyped name or tag also surfaces here — check
+the image reference as well.
 
 ### AWS — tasks stop with `CannotPullContainerError` (401 / 403 from the registry)
 
@@ -427,7 +449,9 @@ private repository) and ECS could not authenticate the pull. Check, in order:
    KMS key additionally needs `registry_credentials_kms_key_arn`.
 
 A 404 from the registry is a different problem: the image or tag does not
-exist — the preflight check catches that before anything is created.
+exist. Preflight catches that for public images only; a private image cannot
+be checked anonymously, so a mistyped name or tag also surfaces here — check
+the image reference as well.
 
 ### AWS — `Not authorized to perform sts:AssumeRoleWithWebIdentity`
 

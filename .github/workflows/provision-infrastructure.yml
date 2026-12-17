@@ -428,7 +428,6 @@ jobs:
           APP_TEMPLATE_REF:     ${{ needs.resolve-inputs.outputs.app_template_ref }}
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
           REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.azure_registry_secret_id }}
-          REGISTRY_USER:        ${{ github.actor }}
           NVD_API_KEY_SET:      ${{ secrets.NVD_API_KEY != '' }}
         run: |
           scripts/preflight-inputs.sh
