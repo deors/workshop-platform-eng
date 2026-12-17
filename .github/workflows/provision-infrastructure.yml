@@ -1431,7 +1431,8 @@ jobs:
   #     `create-app-repo` leaves Actions disabled, so the run starts only now,
   #     after the environments and the cloud identity are configured. This job
   #     enables Actions, dispatches the CI workflow, watches that exact run to
-  #     completion, and propagates its conclusion as this job's status.
+  #     completion (bounded by the deadline in watch-run.sh), and propagates
+  #     its conclusion as this job's status.
   #
   #     Contract with the template repo: ci.yml accepts `workflow_dispatch`,
   #     runs build/test AND calls the dev-deploy job as a reusable workflow
@@ -1446,6 +1447,7 @@ jobs:
     needs: [resolve-inputs, create-app-repo, configure-environments, configure-federated-credentials]
     if: needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-app-repo.outputs.first_ci_pending == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45   # backstop above the watch-run.sh deadline
     outputs:
       ci_run_id:     ${{ steps.ci.outputs.ci_run_id }}
       ci_run_url:    ${{ steps.ci.outputs.ci_run_url }}
@@ -1475,8 +1477,7 @@ jobs:
             --workflow    "$WORKFLOW_FILE" \
             --run-id      "$RUN_ID" \
             --since       "$SINCE" \
-            --output-key  ci \
-            --timeout-min 20
+            --output-key  ci
 
       # watch-run.sh always exits 0 (it reports the conclusion via outputs).
       # Translate a non-success conclusion into a job failure here so the
@@ -1489,6 +1490,10 @@ jobs:
         run: |
           if [[ "$CI_CONCLUSION" == "error" ]]; then
             echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the Actions tab of the app repo} shows the run's actual state"
+            exit 1
+          fi
+          if [[ "$CI_CONCLUSION" == "watch_timeout" ]]; then
+            echo "::error::CI run #${CI_RUN_ID:-(unknown)} did not complete within the observation deadline — the CI run may still complete; ${CI_RUN_URL:-the Actions tab of the app repo} shows its actual state"
             exit 1
           fi
           if [[ "$CI_CONCLUSION" != "success" ]]; then
