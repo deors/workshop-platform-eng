@@ -394,7 +394,7 @@ marked _(app phase)_ only appear when `app_template_repo` is provided.
 
 ```
 Resolve inputs                    ✓ validated inputs, derived tf-state-<app>-<acct8> from the role ARN
-Preflight checks                  ✓ template repos + pinned refs exist, container image anonymously pullable, NVD API key set (app phase), environment promotion order respected
+Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (with registry credentials, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
 Checkov · {env}                   ✓ no findings
 OpenTofu fmt check                ✓ formatting clean
 Bootstrap tfstate bucket          ✓ S3 bucket + rg-test-webapp-tfstate resource group
