@@ -385,6 +385,29 @@ re-authenticates to Azure every 30 minutes with a fresh OIDC token
 token expires, which used to surface as `AADSTS700024` on slow deletions) and
 gives up only after three hours, naming the group's last known state.
 
+### Azure — the container never starts: unauthorized pull from a private registry
+
+The app does not come up and its container log reports an unauthorized or
+denied response from the registry. The image is in a private username + token
+registry (for example a GHCR package of a private repository) and App Service
+could not authenticate the pull. Check, in order:
+
+1. Both `container_registry_username` and `azure_registry_secret_id` reached
+   the run that **created** the app — inputs, `client_payload` keys, or the
+   `PROVISION_AZURE_REGISTRY_USERNAME` / `PROVISION_AZURE_REGISTRY_SECRET_ID`
+   repository variables. Reconcile runs do not change the registry settings
+   of an existing app.
+2. The secret holds the bare token, and the token has `read:packages` and can
+   read *that* package (the token owner must have access to the application
+   repository or its package).
+3. The vault uses access policies, is in the workloads' subscription, and
+   lists the app's managed identity with `Get` on secrets
+   (`az keyvault show --name <vault> --query properties.accessPolicies`); the
+   secret name in the resource ID matches the stored secret.
+
+A 404 from the registry is a different problem: the image or tag does not
+exist — the preflight check catches that before anything is created.
+
 ### AWS — tasks stop with `CannotPullContainerError` (401 / 403 from the registry)
 
 The service never reaches a steady state and every stopped task reports
