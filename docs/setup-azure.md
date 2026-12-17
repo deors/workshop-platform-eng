@@ -107,7 +107,7 @@ You need **four** credentials because two different subject formats apply:
 
 | Credential | Used by | Subject |
 |------------|---------|---------|
-| Branch-scoped | every job in `provision-infrastructure.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-run-issue`, `configure-environments`, `configure-federated-credentials`, `observe-ci`, `finalize`; and the standalone `bootstrap-tfstate.yml` | `repo:<org>/<repo>:ref:refs/heads/main` |
+| Branch-scoped | every job in `provision-infrastructure.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-app-issue`, `configure-environments`, `configure-federated-credentials`, `observe-ci`, `final-summary`; and the standalone `bootstrap-tfstate.yml` | `repo:<org>/<repo>:ref:refs/heads/main` |
 | Environment `dev` | every job pinned to `environment: dev` — `plan`, `apply`, the `verify-infrastructure.yml` reusable workflow | `repo:<org>/<repo>:environment:dev` |
 | Environment `staging` | same set of jobs, pinned to `environment: staging` | `repo:<org>/<repo>:environment:staging` |
 | Environment `prod` | same set of jobs, pinned to `environment: prod` | `repo:<org>/<repo>:environment:prod` |
@@ -509,7 +509,7 @@ Plan · {env}                      ✓ tofu plan generated, artifact uploaded
 Apply · {env}                     ✓ tofu apply succeeded, authentication details in the job summary
 Verify · {env}                    ✓ control-plane assertions passed
 Create application repo           ✓ <owner>/<app_name> created from template   (app phase)
-Create run issue                  ✓ per-run tracking issue opened               (app phase)
+Create app repo issue             ✓ per-run tracking issue opened               (app phase)
 Configure env · {env}             ✓ GitHub Environment + variables set          (app phase)
 Federated credential · {env}      ✓ AAD subject registered on the SP            (app phase)
 Observe CI in app repo            ✓ CI watched, build+test+dev-deploy succeeded (app phase, first run only)
@@ -539,9 +539,9 @@ summaries.
 
 When `app_template_repo` is provided, the run also creates the application
 repository from your template, configures its GitHub Environments + variables
-(`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`,
-`AZURE_RESOURCE_GROUP`, `AZURE_WEBAPP_NAME`, `CONTAINER_REGISTRY_URL` when a
-registry was supplied, and `DEPLOY_TARGET_CLOUD=azure` — the
+(`AZURE_REGION`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
+`AZURE_CLIENT_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_WEBAPP_NAME`, and
+`DEPLOY_TARGET_CLOUD=azure` — the
 environment-scoped switch the app repo's deploy router reads to pick its
 cloud, so different environments of one app can target different clouds),
 registers the per-env federated credentials on the platform SP, starts and
