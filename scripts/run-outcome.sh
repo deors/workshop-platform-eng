@@ -132,12 +132,13 @@ fi
 
 # A run whose only unsuccessful job is the observed CI run of the app repo,
 # and whose CI run itself did not succeed, failed on the application's own
-# code: the application team fixes it there. Any other observe-ci failure is
-# the platform's.
+# code: the application team fixes it there. Any other observe-ci failure,
+# including a CI run still in progress at the watch deadline, is the
+# platform's.
 CI_ONLY=false
 if [[ "$RESULT" == "failure" ]] && jq -e "$JQ_DEFS"'
      [ .[] | select(.conclusion | bad) | .name ] == ["Observe CI in app repo"]' <<<"$STAGES" >/dev/null \
-   && [[ -n "${CI_CONCLUSION:-}" && "$CI_CONCLUSION" != "success" && "$CI_CONCLUSION" != "error" ]]; then
+   && [[ -n "${CI_CONCLUSION:-}" && "$CI_CONCLUSION" != "success" && "$CI_CONCLUSION" != "error" && "$CI_CONCLUSION" != "timed_out" ]]; then
   CI_ONLY=true
 fi
 
@@ -363,6 +364,8 @@ app_comment() {
     [[ -n "$ci_where" ]] || ci_where="the app repo's Actions tab"
     if [[ "${CI_CONCLUSION:-}" == "error" ]]; then
       closing="⚠️ The platform could not observe the CI run (conclusion: \`error\`): a GitHub API call failed — see the platform run's \`observe-ci\` job for the message. The CI run itself may still succeed; check ${ci_where} for its actual result."
+    elif [[ "${CI_CONCLUSION:-}" == "timed_out" ]]; then
+      closing="⚠️ The CI run did not complete within the platform's observation deadline (conclusion: \`timed_out\`). The CI run may still complete; check ${ci_where} for its actual result."
     elif [[ "${CI_CONCLUSION:-}" == "success" ]]; then
       closing="The application repository is now ready for development. Its README is still the template's — replace it with your application's. Every push to \`main\` runs CI and, on success, deploys to dev."
     elif [[ -n "${CI_CONCLUSION:-}" ]]; then

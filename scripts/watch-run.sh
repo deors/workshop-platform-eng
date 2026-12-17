@@ -14,16 +14,27 @@
 #     [--since 2026-04-28T10:00:00Z]     # required without --run-id
 #     [--workflow ci.yml]                # match by workflow file
 #     [--name-pattern '^Deploy$']        # match by run/workflow display-name
-#     [--timeout-min 20]
+#     [--timeout-min 40]                 # deadline for finding and watching
+#
+# The default deadline covers build, push and dev deploy on the slowest
+# supported cloud (a blue/green deploy alone takes about 20 minutes). Callers
+# that bound the job with `timeout-minutes` set it a few minutes above it.
+# WATCH_RUN_POLL_SEC sets the polling interval (default 15).
 #
 # Outputs (appended to $GITHUB_OUTPUT when set):
 #   <output-key>_run_id=<id>     (empty if no run was found)
 #   <output-key>_run_url=<url>
-#   <output-key>_conclusion=<success|failure|cancelled|timed_out|skipped|unknown|not_found|error>
+#   <output-key>_conclusion=<conclusion>
 #
-# `not_found` means no matching run appeared before the timeout; `error` means
-# a GitHub API call failed (token, rate limit, network) or the watch ended
-# without the run completing — the ::error:: annotation carries the message.
+# Conclusions emitted:
+#   the run's own conclusion when it completes before the deadline
+#     (success, failure, cancelled, timed_out, skipped, …; unknown if empty)
+#   timed_out  the run was found but had not completed at the deadline; it may
+#              still complete (GitHub also uses timed_out for a run that hit
+#              its own job timeout)
+#   not_found  no matching run appeared before the deadline
+#   error      a GitHub API call failed (token, rate limit, network); the
+#              ::error:: annotation carries the message
 #
 # Exit code: always 0 — the conclusion field signals what happened. Callers
 # decide whether to fail based on that.
@@ -31,7 +42,9 @@
 set -uo pipefail
 
 REPO=""; SINCE=""; OUT_KEY=""; RUN_ID=""
-WORKFLOW=""; NAME_PATTERN=""; TIMEOUT_MIN=20
+WORKFLOW=""; NAME_PATTERN=""; TIMEOUT_MIN=40
+POLL_SEC="${WATCH_RUN_POLL_SEC:-15}"
+MAX_VIEW_ERRORS=3
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -71,6 +84,14 @@ fail_with() {
   exit 0
 }
 
+# pause — sleep one polling interval, never past the deadline.
+pause() {
+  local left=$(( DEADLINE - $(date +%s) ))
+  (( left > POLL_SEC )) && left=$POLL_SEC
+  (( left > 0 )) && sleep "$left"
+  return 0
+}
+
 # ── Find the run ──────────────────────────────────────────────────────────────
 ERR_FILE=$(mktemp)
 trap 'rm -f "$ERR_FILE"' EXIT
@@ -89,7 +110,7 @@ while [[ -z "$RUN_ID" && $(date +%s) -lt $DEADLINE ]]; do
       || fail_with "Could not list runs in ${REPO}: $(cat "$ERR_FILE")"
   fi
   [[ -n "$RUN_ID" ]] && break
-  sleep 5
+  pause
 done
 
 if [[ -z "$RUN_ID" ]]; then
@@ -106,18 +127,29 @@ emit run_id  "$RUN_ID"
 emit run_url "$URL"
 
 # ── Wait for completion ───────────────────────────────────────────────────────
-# `--exit-status` makes a failed run exit non-zero too, so the watch's own exit
-# code says nothing; the run's status afterwards decides.
-WATCH_ERR=$(gh run watch "$RUN_ID" -R "$REPO" --exit-status 2>&1 >/dev/null) || true
+# Transient API errors are retried; only MAX_VIEW_ERRORS in a row are fatal.
+VIEW_ERRORS=0
+while :; do
+  if STATE=$(gh run view "$RUN_ID" -R "$REPO" --json status,conclusion \
+               --jq '"\(.status) \(.conclusion // "")"' 2>"$ERR_FILE"); then
+    VIEW_ERRORS=0
+    read -r STATUS CONCLUSION <<<"$STATE"
+    if [[ "$STATUS" == "completed" ]]; then
+      CONCLUSION="${CONCLUSION:-unknown}"
+      echo "Conclusion: ${CONCLUSION}"
+      emit conclusion "$CONCLUSION"
+      exit 0
+    fi
+  else
+    VIEW_ERRORS=$(( VIEW_ERRORS + 1 ))
+    if (( VIEW_ERRORS >= MAX_VIEW_ERRORS )); then
+      fail_with "Could not read run #${RUN_ID} in ${REPO}: $(cat "$ERR_FILE")"
+    fi
+    echo "::warning::Could not read run #${RUN_ID} (attempt ${VIEW_ERRORS}/${MAX_VIEW_ERRORS}): $(tr '\n' ' ' <"$ERR_FILE")"
+  fi
+  (( $(date +%s) >= DEADLINE )) && break
+  pause
+done
 
-STATE=$(gh run view "$RUN_ID" -R "$REPO" --json status,conclusion \
-          --jq '"\(.status) \(.conclusion // "unknown")"' 2>"$ERR_FILE") \
-  || fail_with "Could not read run #${RUN_ID} in ${REPO}: $(cat "$ERR_FILE")"
-read -r STATUS CONCLUSION <<<"$STATE"
-
-if [[ "$STATUS" != "completed" ]]; then
-  fail_with "Watching run #${RUN_ID} ended while it was still '${STATUS}': ${WATCH_ERR:-no error output}"
-fi
-CONCLUSION="${CONCLUSION:-unknown}"
-echo "Conclusion: ${CONCLUSION}"
-emit conclusion "$CONCLUSION"
+echo "::warning::Run #${RUN_ID} was still '${STATUS:-unknown}' after ${TIMEOUT_MIN}m: ${URL}"
+emit conclusion "timed_out"
