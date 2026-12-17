@@ -16,10 +16,8 @@
 #     [--name-pattern '^Deploy$']        # match by run/workflow display-name
 #     [--timeout-min 40]                 # deadline for finding and watching
 #
-# The default deadline covers build, push and dev deploy on the slowest
-# supported cloud (a blue/green deploy alone takes about 20 minutes). Callers
-# that bound the job with `timeout-minutes` set it a few minutes above it.
-# WATCH_RUN_POLL_SEC sets the polling interval (default 15).
+# Callers that bound the job with `timeout-minutes` set it a few minutes above
+# the deadline. WATCH_RUN_POLL_SEC sets the status polling interval (default 15).
 #
 # Outputs (appended to $GITHUB_OUTPUT when set):
 #   <output-key>_run_id=<id>     (empty if no run was found)
@@ -29,12 +27,11 @@
 # Conclusions emitted:
 #   the run's own conclusion when it completes before the deadline
 #     (success, failure, cancelled, timed_out, skipped, …; unknown if empty)
-#   timed_out  the run was found but had not completed at the deadline; it may
-#              still complete (GitHub also uses timed_out for a run that hit
-#              its own job timeout)
-#   not_found  no matching run appeared before the deadline
-#   error      a GitHub API call failed (token, rate limit, network); the
-#              ::error:: annotation carries the message
+#   watch_timeout  the run was found but had not completed at the deadline;
+#                  it may still complete
+#   not_found      no matching run appeared before the deadline
+#   error          a GitHub API call failed (token, rate limit, network); the
+#                  ::error:: annotation carries the message
 #
 # Exit code: always 0 — the conclusion field signals what happened. Callers
 # decide whether to fail based on that.
@@ -84,10 +81,10 @@ fail_with() {
   exit 0
 }
 
-# pause — sleep one polling interval, never past the deadline.
+# pause <seconds> — sleep that long, never past the deadline.
 pause() {
   local left=$(( DEADLINE - $(date +%s) ))
-  (( left > POLL_SEC )) && left=$POLL_SEC
+  (( left > $1 )) && left=$1
   (( left > 0 )) && sleep "$left"
   return 0
 }
@@ -110,7 +107,7 @@ while [[ -z "$RUN_ID" && $(date +%s) -lt $DEADLINE ]]; do
       || fail_with "Could not list runs in ${REPO}: $(cat "$ERR_FILE")"
   fi
   [[ -n "$RUN_ID" ]] && break
-  pause
+  pause 5
 done
 
 if [[ -z "$RUN_ID" ]]; then
@@ -148,8 +145,11 @@ while :; do
     echo "::warning::Could not read run #${RUN_ID} (attempt ${VIEW_ERRORS}/${MAX_VIEW_ERRORS}): $(tr '\n' ' ' <"$ERR_FILE")"
   fi
   (( $(date +%s) >= DEADLINE )) && break
-  pause
+  pause "$POLL_SEC"
 done
 
-echo "::warning::Run #${RUN_ID} was still '${STATUS:-unknown}' after ${TIMEOUT_MIN}m: ${URL}"
-emit conclusion "timed_out"
+if (( VIEW_ERRORS > 0 )); then
+  fail_with "Could not read run #${RUN_ID} in ${REPO} before the ${TIMEOUT_MIN}m deadline: $(cat "$ERR_FILE")"
+fi
+echo "::warning::Run #${RUN_ID} was still '${STATUS}' after ${TIMEOUT_MIN}m: ${URL}"
+emit conclusion "watch_timeout"

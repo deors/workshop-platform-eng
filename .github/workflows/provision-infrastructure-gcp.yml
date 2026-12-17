@@ -1154,8 +1154,8 @@ jobs:
             echo "::error::Could not observe CI run #${CI_RUN_ID:-(unknown)} — the watch step's error annotation has the API's message; ${CI_RUN_URL:-the Actions tab of the app repo} shows the run's actual state"
             exit 1
           fi
-          if [[ "$CI_CONCLUSION" == "timed_out" ]]; then
-            echo "::error::CI run #${CI_RUN_ID:-(unknown)} did not complete within the observation deadline (conclusion 'timed_out') — the CI run may still complete; ${CI_RUN_URL:-the Actions tab of the app repo} shows its actual state"
+          if [[ "$CI_CONCLUSION" == "watch_timeout" ]]; then
+            echo "::error::CI run #${CI_RUN_ID:-(unknown)} did not complete within the observation deadline — the CI run may still complete; ${CI_RUN_URL:-the Actions tab of the app repo} shows its actual state"
             exit 1
           fi
           if [[ "$CI_CONCLUSION" != "success" ]]; then
