@@ -93,7 +93,7 @@ policy. You need **four** subjects because two different formats apply:
 
 | Subject | Used by |
 |---------|---------|
-| `repo:<org>/<repo>:ref:refs/heads/main` | every job in `provision-infrastructure-aws.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-run-issue`, `configure-environments`, `configure-oidc-trust`, `observe-ci`, `final-summary`; and the standalone `bootstrap-tfstate-aws.yml`, `detect-drift-aws.yml`, `tag-app-resources-aws.yml` and delete workflows |
+| `repo:<org>/<repo>:ref:refs/heads/main` | every job in `provision-infrastructure-aws.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-app-issue`, `configure-environments`, `configure-oidc-trust`, `observe-ci`, `final-summary`; and the standalone `bootstrap-tfstate-aws.yml`, `detect-drift-aws.yml`, `tag-app-resources-aws.yml` and delete workflows |
 | `repo:<org>/<repo>:environment:dev` | every job pinned to `environment: dev` — `plan`, `apply`, the `verify-infrastructure-aws.yml` reusable workflow |
 | `repo:<org>/<repo>:environment:staging` | same set of jobs, pinned to `environment: staging` |
 | `repo:<org>/<repo>:environment:prod` | same set of jobs, pinned to `environment: prod` |
@@ -402,7 +402,7 @@ Plan · {env}                      ✓ tofu plan generated, artifact uploaded
 Apply · {env}                     ✓ tofu apply succeeded (blocks until the ACM cert is ISSUED), sign-in details in the job summary
 Verify · {env}                    ✓ control-plane assertions passed
 Create application repo           ✓ <owner>/<app_name> created from template    (app phase)
-Create run issue                  ✓ per-run tracking issue opened               (app phase)
+Create app repo issue             ✓ per-run tracking issue opened               (app phase)
 Configure env · {env}             ✓ GitHub Environment + variables set          (app phase)
 OIDC trust · {env}                ✓ subject appended to the role trust policy   (app phase)
 Observe CI in app repo            ✓ CI watched, build+test+dev-deploy succeeded (app phase, first run only)

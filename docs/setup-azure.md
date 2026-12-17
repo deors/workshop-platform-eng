@@ -107,7 +107,7 @@ You need **four** credentials because two different subject formats apply:
 
 | Credential | Used by | Subject |
 |------------|---------|---------|
-| Branch-scoped | every job in `provision-infrastructure.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-run-issue`, `configure-environments`, `configure-federated-credentials`, `observe-ci`, `finalize`; and the standalone `bootstrap-tfstate.yml` | `repo:<org>/<repo>:ref:refs/heads/main` |
+| Branch-scoped | every job in `provision-infrastructure.yml` **without** an `environment:` key — `resolve-inputs`, `preflight`, `fmt`, `checkov`, `bootstrap-tfstate`, `create-app-repo`, `create-app-issue`, `configure-environments`, `configure-federated-credentials`, `observe-ci`, `final-summary`; and the standalone `bootstrap-tfstate.yml` | `repo:<org>/<repo>:ref:refs/heads/main` |
 | Environment `dev` | every job pinned to `environment: dev` — `plan`, `apply`, the `verify-infrastructure.yml` reusable workflow | `repo:<org>/<repo>:environment:dev` |
 | Environment `staging` | same set of jobs, pinned to `environment: staging` | `repo:<org>/<repo>:environment:staging` |
 | Environment `prod` | same set of jobs, pinned to `environment: prod` | `repo:<org>/<repo>:environment:prod` |
@@ -509,7 +509,7 @@ Plan · {env}                      ✓ tofu plan generated, artifact uploaded
 Apply · {env}                     ✓ tofu apply succeeded, authentication details in the job summary
 Verify · {env}                    ✓ control-plane assertions passed
 Create application repo           ✓ <owner>/<app_name> created from template   (app phase)
-Create run issue                  ✓ per-run tracking issue opened               (app phase)
+Create app repo issue             ✓ per-run tracking issue opened               (app phase)
 Configure env · {env}             ✓ GitHub Environment + variables set          (app phase)
 Federated credential · {env}      ✓ AAD subject registered on the SP            (app phase)
 Observe CI in app repo            ✓ CI watched, build+test+dev-deploy succeeded (app phase, first run only)

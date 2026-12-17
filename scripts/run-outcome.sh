@@ -358,7 +358,7 @@ app_comment() {
   if [[ -n "${CI_RUN_URL:-}" ]]; then ci_cell="[\`${ci_status}\`](${CI_RUN_URL})"; else ci_cell="\`${ci_status}\`"; fi
 
   if [[ "${REPO_EXISTED:-}" == "false" ]]; then
-    heading="Bootstrap run summary"
+    heading="Provision run summary"
     local ci_where="${CI_RUN_URL:-}"
     [[ -n "$ci_where" ]] || ci_where="the app repo's Actions tab"
     if [[ "${CI_CONCLUSION:-}" == "error" ]]; then
@@ -389,7 +389,7 @@ app_comment() {
   if [[ -n "${INFRA_ISSUE_URL:-}" ]]; then
     echo "| Infrastructure tracking issue | ${INFRA_ISSUE_URL} (scan, plan, apply and verification results) |"
   fi
-  echo "| Environment settings/secrets | \`${ENV_RESULT:-unknown}\` |"
+  echo "| Environment settings | \`${ENV_RESULT:-unknown}\` |"
   echo "| ${IDENTITY_LABEL:?} | \`${IDENTITY_RESULT:-unknown}\` |"
   if [[ "${REPO_EXISTED:-}" == "false" ]]; then
     echo "| CI + dev deploy (app repo) | ${ci_cell}${CI_RUN_ID:+ (run #${CI_RUN_ID})} |"

@@ -457,72 +457,23 @@ jobs:
       infra_issue_number: ${{ steps.issue.outputs.number }}
       infra_issue_url:    ${{ steps.issue.outputs.url }}
     steps:
-      - name: Build issue body
-        id: body
-        env:
-          ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
-          APP_NAME:           ${{ needs.resolve-inputs.outputs.app_name }}
-          AZURE_REGION:       ${{ needs.resolve-inputs.outputs.azure_region }}
-          INFRA_REPO_FULL:    ${{ needs.resolve-inputs.outputs.infra_repo_full }}
-          INFRA_TEMPLATE:     ${{ needs.resolve-inputs.outputs.infra_template_repo }}
-          INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
-          INFRA_SHA:          ${{ needs.create-infra-repo.outputs.infra_sha }}
-          INFRA_TEMPLATE_REF: ${{ needs.resolve-inputs.outputs.infra_template_ref }}
-          INFRA_TEMPLATE_SHA: ${{ needs.create-infra-repo.outputs.infra_template_sha }}
-          PROVISION_URL:      ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
-          ENV_LIST=$(echo "$ENVS" | paste -sd, - | sed 's/,/, /g')
-
-          if [[ "$INFRA_REPO_EXISTED" == "false" ]]; then
-            TITLE_PREFIX="Provision run"
-            REPO_LINE="Infrastructure repository [\`${INFRA_REPO_FULL}\`](https://github.com/${INFRA_REPO_FULL}) created from template [\`${INFRA_TEMPLATE}\`](https://github.com/${INFRA_TEMPLATE})."
-          else
-            TITLE_PREFIX="Reconcile run"
-            REPO_LINE="Infrastructure repository [\`${INFRA_REPO_FULL}\`](https://github.com/${INFRA_REPO_FULL}) already existed — Terraform will reconcile Azure against the repo's current canonical contents."
-          fi
-
-          {
-            echo "# ${TITLE_PREFIX} — \`${APP_NAME}\` / ${ENV_LIST}"
-            echo
-            echo "Triggered by [#${{ github.run_id }}](${PROVISION_URL})."
-            echo
-            echo "## Infrastructure repository"
-            echo
-            echo "${REPO_LINE}"
-            echo
-            echo "Commit: [\`${INFRA_SHA:0:7}\`](https://github.com/${INFRA_REPO_FULL}/commit/${INFRA_SHA}) — every job of this run scans, plans, applies and verifies this commit."
-            if [[ -n "$INFRA_TEMPLATE_SHA" ]]; then
-              echo
-              echo "Template ref \`${INFRA_TEMPLATE_REF}\` resolved to [\`${INFRA_TEMPLATE_SHA:0:7}\`](https://github.com/${INFRA_TEMPLATE}/commit/${INFRA_TEMPLATE_SHA})."
-            fi
-            echo
-            echo "Cloud: Azure · Region: \`${AZURE_REGION}\`"
-            echo
-            echo "Environments in scope: ${ENV_LIST}"
-            echo
-            echo "_The outcome of this run — plan, apply and verify results, or the stage that did not succeed — will be added in a follow-up comment._"
-          } > /tmp/infra-issue-body.md
-
-          # Run type, application, cloud, environments, date and run number:
-          # unique per run and readable outside the repository.
-          echo "title=${TITLE_PREFIX} — ${APP_NAME} (Azure) / ${ENV_LIST} — $(date -u +%F) · run #${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-
+      - name: Checkout (for helper scripts)
+        uses: *checkout
       - name: Open issue
         id: issue
         env:
-          GH_TOKEN:        ${{ secrets.GH_PAT }}
-          INFRA_REPO_FULL: ${{ needs.resolve-inputs.outputs.infra_repo_full }}
-          TITLE:           ${{ steps.body.outputs.title }}
-        run: |
-          URL=$(gh issue create -R "$INFRA_REPO_FULL" \
-            --title "$TITLE" \
-            --body-file /tmp/infra-issue-body.md)
-          NUMBER="${URL##*/}"
-          {
-            echo "url=$URL"
-            echo "number=$NUMBER"
-          } >> "$GITHUB_OUTPUT"
+          GH_TOKEN:           ${{ secrets.GH_PAT }}
+          REPO_FULL:          ${{ needs.resolve-inputs.outputs.infra_repo_full }}
+          REPO_EXISTED:       ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
+          TEMPLATE_REPO:      ${{ needs.resolve-inputs.outputs.infra_template_repo }}
+          APP_NAME:           ${{ needs.resolve-inputs.outputs.app_name }}
+          CLOUD:              Azure
+          REGION:             ${{ needs.resolve-inputs.outputs.azure_region }}
+          ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
+          INFRA_SHA:          ${{ needs.create-infra-repo.outputs.infra_sha }}
+          INFRA_TEMPLATE_REF: ${{ needs.resolve-inputs.outputs.infra_template_ref }}
+          INFRA_TEMPLATE_SHA: ${{ needs.create-infra-repo.outputs.infra_template_sha }}
+        run: scripts/open-tracking-issue.sh infra
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. Checkov – security and compliance scan, per target environment
@@ -1014,7 +965,7 @@ jobs:
         if: always()
         uses: *upload-artifact
         with:
-          name:              auth-summary-azure-${{ matrix.environment }}
+          name:              access-summary-azure-${{ matrix.environment }}
           path:              infra-repo/terraform/environments/${{ matrix.environment }}/access-summary-${{ matrix.environment }}.md
           retention-days:    7
           if-no-files-found: warn
@@ -1136,72 +1087,29 @@ jobs:
   #     and (via a follow-up comment at the end of every run) its outcome.
   #     Infrastructure details are tracked separately in the infra repo issue.
   # ────────────────────────────────────────────────────────────────────────────
-  create-run-issue:
+  create-app-issue:
     name: Create app repo issue
     needs: [resolve-inputs, create-app-repo]
     if: needs.resolve-inputs.outputs.with_app_repo == 'true'
     runs-on: ubuntu-latest
     outputs:
-      issue_number: ${{ steps.issue.outputs.number }}
-      issue_url:    ${{ steps.issue.outputs.url }}
+      app_issue_number: ${{ steps.issue.outputs.number }}
+      app_issue_url:    ${{ steps.issue.outputs.url }}
     steps:
-      - name: Build issue body
-        id: body
-        env:
-          ENVIRONMENTS_JSON: ${{ needs.resolve-inputs.outputs.environments }}
-          APP_NAME:          ${{ needs.resolve-inputs.outputs.app_name }}
-          AZURE_REGION:      ${{ needs.resolve-inputs.outputs.azure_region }}
-          APP_TEMPLATE:      ${{ needs.resolve-inputs.outputs.app_template_repo }}
-          APP_REPO_FULL:     ${{ needs.create-app-repo.outputs.repo_full }}
-          REPO_EXISTED:      ${{ needs.create-app-repo.outputs.first_ci_pending != 'true' }}
-          PROVISION_URL:     ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          ENVS=$(jq -r '.[]' <<<"$ENVIRONMENTS_JSON")
-          ENV_LIST=$(echo "$ENVS" | paste -sd, - | sed 's/,/, /g')
-
-          if [[ "$REPO_EXISTED" == "false" ]]; then
-            TITLE_PREFIX="Bootstrap run"
-            APP_REPO_LINE="Application repository [\`${APP_REPO_FULL}\`](https://github.com/${APP_REPO_FULL}) created from template [\`${APP_TEMPLATE}\`](https://github.com/${APP_TEMPLATE})."
-          else
-            TITLE_PREFIX="Reconcile run"
-            APP_REPO_LINE="Application repository [\`${APP_REPO_FULL}\`](https://github.com/${APP_REPO_FULL}) already exists — environment configuration will be reconciled."
-          fi
-
-          {
-            echo "# ${TITLE_PREFIX} — \`${APP_NAME}\` / ${ENV_LIST}"
-            echo
-            echo "Triggered by [#${{ github.run_id }}](${PROVISION_URL})."
-            echo
-            echo "## Application repository"
-            echo
-            echo "${APP_REPO_LINE}"
-            echo
-            echo "Cloud: Azure · Region: \`${AZURE_REGION}\`"
-            echo
-            echo "Environments in scope: ${ENV_LIST}"
-            echo
-            echo "_The outcome of this run — environment settings, CI/CD details, or the stage that did not succeed — will be added in a follow-up comment._"
-          } > /tmp/app-issue-body.md
-
-          # Run type, application, cloud, environments, date and run number:
-          # unique per run and readable outside the repository.
-          echo "title=${TITLE_PREFIX} — ${APP_NAME} (Azure) / ${ENV_LIST} — $(date -u +%F) · run #${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-
+      - name: Checkout (for helper scripts)
+        uses: *checkout
       - name: Open issue
         id: issue
         env:
-          GH_TOKEN:  ${{ secrets.GH_PAT }}
-          REPO_FULL: ${{ needs.create-app-repo.outputs.repo_full }}
-          TITLE:     ${{ steps.body.outputs.title }}
-        run: |
-          URL=$(gh issue create -R "$REPO_FULL" \
-            --title "$TITLE" \
-            --body-file /tmp/app-issue-body.md)
-          NUMBER="${URL##*/}"
-          {
-            echo "url=$URL"
-            echo "number=$NUMBER"
-          } >> "$GITHUB_OUTPUT"
+          GH_TOKEN:          ${{ secrets.GH_PAT }}
+          REPO_FULL:         ${{ needs.create-app-repo.outputs.repo_full }}
+          REPO_EXISTED:      ${{ needs.create-app-repo.outputs.first_ci_pending != 'true' }}
+          TEMPLATE_REPO:     ${{ needs.resolve-inputs.outputs.app_template_repo }}
+          APP_NAME:          ${{ needs.resolve-inputs.outputs.app_name }}
+          CLOUD:             Azure
+          REGION:            ${{ needs.resolve-inputs.outputs.azure_region }}
+          ENVIRONMENTS_JSON: ${{ needs.resolve-inputs.outputs.environments }}
+        run: scripts/open-tracking-issue.sh app
 
   # ────────────────────────────────────────────────────────────────────────────
   # 13. Comment on the infra repo issue with the outcome of the run, whatever
@@ -1213,7 +1121,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────────────────
   comment-infra-issue:
     name: Comment on infra issue
-    needs: [resolve-inputs, create-infra-repo, create-infra-issue, verify, create-run-issue, configure-environments, configure-federated-credentials, observe-ci]
+    needs: [resolve-inputs, create-infra-repo, create-infra-issue, verify, create-app-issue, configure-environments, configure-federated-credentials, observe-ci]
     if: always() && needs.create-infra-issue.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -1304,7 +1212,7 @@ jobs:
           RUN_URL:            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ENVIRONMENTS_JSON:  ${{ needs.resolve-inputs.outputs.environments }}
           INFRA_REPO_EXISTED: ${{ needs.create-infra-repo.outputs.infra_repo_existed }}
-          APP_ISSUE_URL:      ${{ needs.create-run-issue.outputs.issue_url }}
+          APP_ISSUE_URL:      ${{ needs.create-app-issue.outputs.app_issue_url }}
           CI_CONCLUSION:      ${{ needs.observe-ci.outputs.ci_conclusion }}
           CI_RUN_URL:         ${{ needs.observe-ci.outputs.ci_run_url }}
         run: scripts/run-outcome.sh infra-comment > /tmp/infra-comment.md
@@ -1599,8 +1507,8 @@ jobs:
   # ────────────────────────────────────────────────────────────────────────────
   comment-app-issue:
     name: Comment on app issue
-    needs: [resolve-inputs, create-app-repo, create-infra-issue, create-run-issue, configure-environments, configure-federated-credentials, observe-ci]
-    if: always() && needs.create-run-issue.result == 'success'
+    needs: [resolve-inputs, create-app-repo, create-infra-issue, create-app-issue, configure-environments, configure-federated-credentials, observe-ci]
+    if: always() && needs.create-app-issue.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1612,7 +1520,7 @@ jobs:
         continue-on-error: true
         uses: *download-artifact
         with:
-          pattern:        auth-summary-azure-*
+          pattern:        access-summary-azure-*
           path:           access
           merge-multiple: true
 
@@ -1636,9 +1544,9 @@ jobs:
       - name: Post app issue comment
         env:
           GH_TOKEN:     ${{ secrets.GH_PAT }}
-          REPO_FULL:    ${{ needs.create-app-repo.outputs.repo_full }}
-          ISSUE_NUMBER: ${{ needs.create-run-issue.outputs.issue_number }}
-        run: gh issue comment "$ISSUE_NUMBER" -R "$REPO_FULL" --body-file /tmp/app-comment.md
+          APP_REPO_FULL:    ${{ needs.create-app-repo.outputs.repo_full }}
+          APP_ISSUE_NUMBER: ${{ needs.create-app-issue.outputs.app_issue_number }}
+        run: gh issue comment "$APP_ISSUE_NUMBER" -R "$APP_REPO_FULL" --body-file /tmp/app-comment.md
 
   # ────────────────────────────────────────────────────────────────────────────
   # 18. Platform-side Run report, the last job of every run whatever its
@@ -1647,7 +1555,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────────────────
   final-summary:
     name: Run report
-    needs: [resolve-inputs, create-run-issue, create-infra-issue, comment-app-issue, comment-infra-issue]
+    needs: [resolve-inputs, create-app-issue, create-infra-issue, comment-app-issue, comment-infra-issue]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -1660,7 +1568,7 @@ jobs:
         continue-on-error: true
         uses: *download-artifact
         with:
-          pattern:        auth-summary-azure-*
+          pattern:        access-summary-azure-*
           path:           access
           merge-multiple: true
 
@@ -1671,6 +1579,6 @@ jobs:
           REGION:          ${{ needs.resolve-inputs.outputs.azure_region || 'n/a' }}
           RUN_ID:          ${{ github.run_id }}
           RUN_URL:         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          APP_ISSUE_URL:   ${{ needs.create-run-issue.outputs.issue_url }}
+          APP_ISSUE_URL:   ${{ needs.create-app-issue.outputs.app_issue_url }}
           INFRA_ISSUE_URL: ${{ needs.create-infra-issue.outputs.infra_issue_url }}
         run: scripts/run-outcome.sh report >> "$GITHUB_STEP_SUMMARY"
