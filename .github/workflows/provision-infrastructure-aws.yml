@@ -1211,6 +1211,11 @@ jobs:
       matrix:
         environment: ${{ fromJson(needs.resolve-inputs.outputs.environments) }}
     steps:
+      - name: Checkout (for helper scripts)
+        uses: *checkout
+        with:
+          sparse-checkout: scripts
+
       - name: Create environment and set variables
         env:
           GH_TOKEN:   ${{ secrets.GH_PAT }}
@@ -1221,24 +1226,8 @@ jobs:
           ROLE_ARN:   ${{ needs.resolve-inputs.outputs.aws_role_arn }}
           DOMAIN:     ${{ needs.resolve-inputs.outputs.main_domain }}
         run: |
-          # 1. Create the environment (PUT is idempotent — 200 if it already exists).
-          gh api -X PUT "repos/${REPO_FULL}/environments/${ENV}" --silent
-
-          # 2. Set per-environment variables. Update first; only a 404 (variable
-          #    missing) falls back to create, any other failure stops the job.
-          set_var() {
-            local name="$1" value="$2" err
-            if err=$(gh api -X PATCH "repos/${REPO_FULL}/environments/${ENV}/variables/${name}" \
-                       -f "name=${name}" -f "value=${value}" --silent 2>&1); then
-              return 0
-            fi
-            if ! grep -q "HTTP 404" <<<"$err"; then
-              echo "::error::Could not update variable ${name} in environment '${ENV}': $(tr '\n' ' ' <<<"$err")"
-              return 1
-            fi
-            gh api -X POST "repos/${REPO_FULL}/environments/${ENV}/variables" \
-              -f "name=${name}" -f "value=${value}" --silent
-          }
+          source scripts/github-environment.sh
+          ensure_environment
 
           set_var AWS_REGION      "$AWS_REGION"
           set_var AWS_ROLE_ARN    "$ROLE_ARN"

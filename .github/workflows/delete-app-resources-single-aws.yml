@@ -458,30 +458,23 @@ jobs:
     needs: [validate, destroy, delete-rg]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout (for helper scripts)
+        uses: *checkout
+        with:
+          sparse-checkout: scripts
+
       # Deletes the ENVIRONMENT and its variables inside the application repo.
       # The repository itself is never deleted.
       - name: Remove GitHub environment variables and environment
         env:
-          GH_TOKEN:      ${{ secrets.GH_PAT }}
-          APP_REPO_FULL: ${{ needs.validate.outputs.app_repo_full }}
-          TARGET_ENV:    ${{ needs.validate.outputs.environment }}
+          GH_TOKEN:  ${{ secrets.GH_PAT }}
+          REPO_FULL: ${{ needs.validate.outputs.app_repo_full }}
+          ENV:       ${{ needs.validate.outputs.environment }}
         run: |
           set -euo pipefail
 
-          if ! gh api "repos/${APP_REPO_FULL}" --silent 2>/dev/null; then
-            echo "Application repo '${APP_REPO_FULL}' not found. Skipping GitHub environment cleanup."
-            exit 0
-          fi
-
-          VAR_NAMES=$(gh api "repos/${APP_REPO_FULL}/environments/${TARGET_ENV}/variables" --jq '.variables[].name' 2>/dev/null || true)
-          if [[ -n "$VAR_NAMES" ]]; then
-            while IFS= read -r var_name; do
-              [[ -z "$var_name" ]] && continue
-              gh api -X DELETE "repos/${APP_REPO_FULL}/environments/${TARGET_ENV}/variables/${var_name}" --silent || true
-            done <<< "$VAR_NAMES"
-          fi
-
-          gh api -X DELETE "repos/${APP_REPO_FULL}/environments/${TARGET_ENV}" --silent 2>/dev/null || true
+          source scripts/github-environment.sh
+          remove_environment
 
       - name: Configure AWS credentials (OIDC)
         uses: *aws-credentials

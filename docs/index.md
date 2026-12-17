@@ -225,6 +225,7 @@ operator                ┌─────────────────�
 │   ├── bootstrap-tfstate-gcp.sh             # Idempotent gcloud state bootstrap (Cloud Storage bucket)
 │   ├── checkov-evidence.sh                  # Checkov counts, versions and digests for the scan attestation and the issue comment (cloud-agnostic)
 │   ├── create-repo-from-template.sh         # Idempotent repo creation from a template, optionally pinned to a ref (cloud-agnostic)
+│   ├── github-environment.sh                # Sourced helper: create, set variables on and remove an app-repo GitHub environment (cloud-agnostic)
 │   ├── preflight-inputs.sh                  # Existence checks for template repos + container image, NVD API key (cloud-agnostic)
 │   ├── open-tracking-issue.sh               # Per-run tracking issue in the infra or app repo (cloud-agnostic)
 │   ├── promotion-gate.sh                    # dev → staging → prod promotion order, read from the tfstate backend (cloud as argument)
