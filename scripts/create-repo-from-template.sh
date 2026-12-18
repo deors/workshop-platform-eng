@@ -44,6 +44,8 @@ GATE_ACTIONS="${GATE_ACTIONS:-false}"
 OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 READY_ATTEMPTS="${READY_ATTEMPTS:-30}"
 READY_INTERVAL="${READY_INTERVAL:-2}"
+SEED_RUN_ATTEMPTS="${SEED_RUN_ATTEMPTS:-30}"
+SEED_RUN_INTERVAL="${SEED_RUN_INTERVAL:-2}"
 # GitHub creates the run for a push several seconds after the push; a run that
 # raced the disable shows up within this window.
 SETTLE_SECONDS="${SETTLE_SECONDS:-15}"
@@ -138,23 +140,33 @@ if [[ "${GATE_ACTIONS}" == "true" ]]; then
   WAIT=$(( GENERATED_AT + SETTLE_SECONDS - $(date +%s) ))
   (( WAIT > 0 )) && sleep "${WAIT}"
   # A disabled repository ends its queued runs within seconds; a run can only
-  # be deleted once completed.
+  # be deleted once completed. The run list keeps showing a deleted run for a
+  # while, so each run is deleted once and then left out.
   CLEAN=false
-  for _ in $(seq 1 30); do
+  DELETED=" "
+  for _ in $(seq 1 "${SEED_RUN_ATTEMPTS}"); do
     RUNS=$(gh api "repos/${REPO_FULL}/actions/runs" \
              --jq '.workflow_runs[] | "\(.id) \(.status)"') \
       || { echo "::error::Could not list the workflow runs of ${REPO_FULL}"; exit 1; }
-    if [[ -z "${RUNS}" ]]; then CLEAN=true; break; fi
+    REMAINING=""
+    DELETED_NOW=false
     while read -r RUN_ID RUN_STATUS; do
+      [[ -z "${RUN_ID}" || "${DELETED}" == *" ${RUN_ID} "* ]] && continue
       if [[ "${RUN_STATUS}" == "completed" ]]; then
         gh api -X DELETE "repos/${REPO_FULL}/actions/runs/${RUN_ID}" --silent
+        DELETED+="${RUN_ID} "
+        DELETED_NOW=true
         echo "Deleted seed run ${RUN_ID}, started before Actions was disabled"
+      else
+        REMAINING+="${RUN_ID} ${RUN_STATUS}, "
       fi
     done <<<"${RUNS}"
-    sleep 2
+    # Clean once a listing shows nothing new: no run left to delete or to wait for.
+    if [[ -z "${REMAINING}" && "${DELETED_NOW}" == "false" ]]; then CLEAN=true; break; fi
+    sleep "${SEED_RUN_INTERVAL}"
   done
   if [[ "${CLEAN}" != "true" ]]; then
-    echo "::error::Runs started before Actions was disabled on ${REPO_FULL} did not complete in time: ${RUNS//$'\n'/, }"
+    echo "::error::Runs started before Actions was disabled on ${REPO_FULL} did not complete in time: ${REMAINING%, }"
     exit 1
   fi
 fi
