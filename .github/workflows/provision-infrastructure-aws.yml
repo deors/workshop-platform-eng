@@ -322,6 +322,7 @@ jobs:
           AWS_REGION:     ${{ steps.params.outputs.aws_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
+          REGISTRY_SECRET: ${{ steps.params.outputs.aws_registry_secret_arn }}
           TRIGGER:        ${{ github.event_name }}
           WITH_APP_REPO:  ${{ steps.params.outputs.with_app_repo }}
         run: |
@@ -338,6 +339,11 @@ jobs:
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
+          if [[ -n "$REGISTRY_SECRET" ]]; then
+            cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          | Registry credentials secret | \`$REGISTRY_SECRET\` |
+          EOF
+          fi
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2. Preflight existence checks — confirm the template repos (and any
@@ -880,6 +886,7 @@ jobs:
           ENVIRONMENT: ${{ matrix.environment }}
           MAIN_DOMAIN: ${{ needs.resolve-inputs.outputs.main_domain }}
           AWS_REGION:  ${{ needs.resolve-inputs.outputs.aws_region }}
+          REGISTRY_SECRET_ARN: ${{ needs.resolve-inputs.outputs.aws_registry_secret_arn }}
         run: |
           # The access block (URL, test user, credential command) goes to a file
           # so the final summary and the app tracking issue can reuse it
@@ -902,6 +909,9 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Application URL | https://${APP_NAME}.${ENVIRONMENT}.${MAIN_DOMAIN} (${REACH}) |"
+            if [[ -n "$REGISTRY_SECRET_ARN" ]]; then
+              echo "| Registry pull credentials | username and token in Secrets Manager secret \`${REGISTRY_SECRET_ARN}\` |"
+            fi
             if [[ -n "$SIGN_IN_DOMAIN" && -n "$SECRET_NAME" ]]; then
               echo "| Sign-in | every request is authenticated at the load balancer; the URL redirects to the hosted sign-in page on \`${SIGN_IN_DOMAIN}\` |"
               echo "| Test user | \`${SECRET_NAME##*/}\` |"

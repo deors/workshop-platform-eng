@@ -340,6 +340,7 @@ jobs:
           GCP_REGION:     ${{ steps.params.outputs.gcp_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
+          REGISTRY_SECRET: ${{ steps.params.outputs.gcp_registry_secret_id }}
           TRIGGER:        ${{ github.event_name }}
           WITH_APP_REPO:  ${{ steps.params.outputs.with_app_repo }}
         run: |
@@ -356,6 +357,11 @@ jobs:
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
+          if [[ -n "$REGISTRY_SECRET" ]]; then
+            cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          | Registry credentials secret | \`$REGISTRY_SECRET\` |
+          EOF
+          fi
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2. Preflight existence checks — confirm the template repos (and any
