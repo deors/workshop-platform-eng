@@ -8,7 +8,8 @@ name: Azure - Delete Application Resources (Single Environment)
 #      DNS records in another zone's group)
 #   2. delete the resource group, sweeping whatever destroy left inside it
 #   3. remove the state blob, the GitHub Environment, the OIDC federated
-#      credential, and any app registration destroy did not remove
+#      credential, and any app registration or public DNS record of the
+#      custom hostname destroy did not remove
 #
 # The application REPOSITORY is never deleted — only the Environment inside it.
 #
@@ -43,6 +44,16 @@ on:
         description: Azure region the environment was provisioned in
         type: string
         required: true
+      main_domain:
+        description: "Root domain the environment was provisioned with (empty when it used the default hostname only)"
+        type: string
+        required: false
+        default: ""
+      dns_zone_resource_group_name:
+        description: "Resource group of the main_domain DNS zone; empty looks the zone up by name"
+        type: string
+        required: false
+        default: ""
       confirmation_app_name:
         description: Repeat the exact application name to confirm destructive deletion
         type: string
@@ -87,6 +98,16 @@ on:
         description: "Azure region the environment was provisioned in (optional — falls back to the PROVISION_AZURE_REGION repository variable)"
         type: string
         required: false
+      main_domain:
+        description: "Root domain the environment was provisioned with (leave empty when it used the default hostname only)"
+        type: string
+        required: false
+        default: ""
+      dns_zone_resource_group_name:
+        description: "Resource group of the main_domain DNS zone (leave empty to look the zone up by name)"
+        type: string
+        required: false
+        default: ""
       confirmation_app_name:
         description: Repeat the exact application name to confirm destructive deletion
         type: string
@@ -128,6 +149,8 @@ jobs:
       azure_tenant_id: ${{ steps.out.outputs.azure_tenant_id }}
       azure_subscription_id: ${{ steps.out.outputs.azure_subscription_id }}
       azure_client_id: ${{ steps.out.outputs.azure_client_id }}
+      main_domain: ${{ steps.out.outputs.main_domain }}
+      dns_zone_resource_group_name: ${{ steps.out.outputs.dns_zone_resource_group_name }}
     steps:
       - name: Validate
         id: out
@@ -150,6 +173,10 @@ jobs:
           WD_CLIENT_ID:   ${{ github.event.inputs.azure_client_id }}
           IN_REGION:      ${{ inputs.azure_region }}
           WD_REGION:      ${{ github.event.inputs.azure_region }}
+          IN_DOMAIN:      ${{ inputs.main_domain }}
+          WD_DOMAIN:      ${{ github.event.inputs.main_domain }}
+          IN_ZONE_RG:     ${{ inputs.dns_zone_resource_group_name }}
+          WD_ZONE_RG:     ${{ github.event.inputs.dns_zone_resource_group_name }}
           VAR_TENANT_ID:  ${{ vars.PROVISION_AZURE_TENANT_ID }}
           VAR_SUB_ID:     ${{ vars.PROVISION_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT_ID:  ${{ vars.PROVISION_AZURE_CLIENT_ID }}
@@ -162,6 +189,8 @@ jobs:
           CONFIRM_APP_NAME="${IN_CONFIRM_APP:-$WD_CONFIRM_APP}"
           CONFIRM_ENVIRONMENT="${IN_CONFIRM_ENV:-$WD_CONFIRM_ENV}"
           WAIT_FOR_COMPLETION="${IN_WAIT:-${WD_WAIT:-true}}"
+          MAIN_DOMAIN="${IN_DOMAIN:-$WD_DOMAIN}"
+          DNS_ZONE_RG="${IN_ZONE_RG:-$WD_ZONE_RG}"
 
           # Target-cloud parameters: an explicit input always wins; the
           # PROVISION_* repository variable is the organization fallback. It
@@ -223,6 +252,14 @@ jobs:
             echo "::error::wait_for_completion must be either true or false"
             exit 1
           fi
+          if [[ -n "$MAIN_DOMAIN" ]] && ! [[ "$MAIN_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]]; then
+            echo "::error::main_domain must be a lowercase DNS name such as example.com (got '${MAIN_DOMAIN}')"
+            exit 1
+          fi
+          if [[ -n "$DNS_ZONE_RG" && -z "$MAIN_DOMAIN" ]]; then
+            echo "::error::dns_zone_resource_group_name is set but main_domain is empty"
+            exit 1
+          fi
 
           RG_NAME="rg-${APP_NAME}-${ENVIRONMENT}"
           APP_REPO_FULL="${GITHUB_REPOSITORY_OWNER}/${APP_NAME}"
@@ -239,6 +276,8 @@ jobs:
             echo "azure_tenant_id=$AZURE_TENANT_ID"
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
+            echo "main_domain=$MAIN_DOMAIN"
+            echo "dns_zone_resource_group_name=$DNS_ZONE_RG"
           } >> "$GITHUB_OUTPUT"
 
   destroy:
@@ -329,6 +368,8 @@ jobs:
           AZURE_REGION:    ${{ needs.validate.outputs.azure_region }}
           SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
           STORAGE_ACCOUNT: ${{ steps.preflight.outputs.storage_account }}
+          MAIN_DOMAIN:     ${{ needs.validate.outputs.main_domain }}
+          DNS_ZONE_RG:     ${{ needs.validate.outputs.dns_zone_resource_group_name }}
         run: |
           set -euo pipefail
 
@@ -342,12 +383,19 @@ jobs:
 
           # The variables the provisioning workflow sets. The image values are
           # immaterial to a destroy, but every required variable must be set.
+          # main_domain is the value the environment was provisioned with.
           {
             printf 'app_name               = "%s"\n' "$APP_NAME"
             printf 'subscription_id        = "%s"\n' "$SUBSCRIPTION_ID"
             printf 'azure_region           = "%s"\n' "$AZURE_REGION"
             printf 'container_image        = "%s"\n' "mcr.microsoft.com/appsvc/staticsite:latest"
             printf 'container_registry_url = "%s"\n' "ghcr.io"
+            if [[ -n "$MAIN_DOMAIN" ]]; then
+              printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"
+            fi
+            if [[ -n "$DNS_ZONE_RG" ]]; then
+              printf 'dns_zone_resource_group_name = "%s"\n' "$DNS_ZONE_RG"
+            fi
           } > terraform.tfvars
 
           tofu init \
@@ -571,6 +619,101 @@ jobs:
           echo "$STATUS"
           echo "app_registrations_status=$STATUS" >> "$GITHUB_OUTPUT"
 
+      # The custom hostname's public records live in the DNS zone's resource
+      # group, outside the environment's. destroy removes them; this catches
+      # them when destroy was skipped or failed. The template's records carry
+      # app/environment metadata, checked before deleting; the ACME challenge
+      # TXT is written by the ACME client without metadata and goes by name.
+      - name: Delete public DNS records
+        id: dns_records
+        if: needs.validate.outputs.main_domain != ''
+        env:
+          APP_NAME:    ${{ needs.validate.outputs.app_name }}
+          TARGET_ENV:  ${{ needs.validate.outputs.environment }}
+          MAIN_DOMAIN: ${{ needs.validate.outputs.main_domain }}
+          DNS_ZONE_RG: ${{ needs.validate.outputs.dns_zone_resource_group_name }}
+        run: |
+          set -euo pipefail
+
+          finish() {  # <status>
+            echo "$1"
+            echo "dns_records_status=$1" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          is_not_found() { grep -qiE "NotFound|could not be found|was not found|does not exist" "$1"; }
+
+          if [[ -n "$DNS_ZONE_RG" ]]; then
+            if ! az network dns zone show --resource-group "$DNS_ZONE_RG" --name "$MAIN_DOMAIN" \
+                   --query id --output none 2>/tmp/zone-err.txt; then
+              is_not_found /tmp/zone-err.txt && finish "Skipped (zone ${MAIN_DOMAIN} not found in ${DNS_ZONE_RG})"
+              echo "::warning::Could not read DNS zone '${MAIN_DOMAIN}'; its records for this environment may need manual cleanup:"
+              cat /tmp/zone-err.txt >&2
+              finish "Error (see log)"
+            fi
+            ZONE_RG="$DNS_ZONE_RG"
+          else
+            if ! ZONE_RGS=$(az network dns zone list \
+                              --query "[?name=='${MAIN_DOMAIN}'].resourceGroup" -o tsv 2>/tmp/zone-err.txt); then
+              echo "::warning::Could not list DNS zones; the records for this environment may need manual cleanup:"
+              cat /tmp/zone-err.txt >&2
+              finish "Error (see log)"
+            fi
+            ZONE_COUNT=$(grep -c . <<<"$ZONE_RGS" || true)
+            [[ "$ZONE_COUNT" -eq 0 ]] && finish "Skipped (zone ${MAIN_DOMAIN} not found in the subscription)"
+            if [[ "$ZONE_COUNT" -gt 1 ]]; then
+              echo "::warning::Several DNS zones named '${MAIN_DOMAIN}' — pass dns_zone_resource_group_name to choose one"
+              finish "Error (ambiguous zone ${MAIN_DOMAIN})"
+            fi
+            ZONE_RG="$ZONE_RGS"
+          fi
+
+          REMOVED=()
+          ERRORS=0
+          delete_record() {  # <type> <name> <check metadata: true|false>
+            local type="$1" name="$2" check="$3" json app env label
+            label=$(tr '[:lower:]' '[:upper:]' <<<"$type")
+            if ! json=$(az network dns record-set "$type" show --resource-group "$ZONE_RG" \
+                          --zone-name "$MAIN_DOMAIN" --name "$name" -o json 2>/tmp/rec-err.txt); then
+              is_not_found /tmp/rec-err.txt && return 0
+              echo "::warning::Could not read ${label} record '${name}':"
+              cat /tmp/rec-err.txt >&2
+              ERRORS=$((ERRORS + 1))
+              return 0
+            fi
+            if [[ "$check" == "true" ]]; then
+              app=$(jq -r '.metadata.app // ""' <<<"$json")
+              env=$(jq -r '.metadata.environment // ""' <<<"$json")
+              if [[ "$app" != "$APP_NAME" || "$env" != "$TARGET_ENV" ]]; then
+                echo "::warning::${label} record '${name}' is not tagged app=${APP_NAME}, environment=${TARGET_ENV} — left in place"
+                ERRORS=$((ERRORS + 1))
+                return 0
+              fi
+            fi
+            if ! az network dns record-set "$type" delete --resource-group "$ZONE_RG" \
+                   --zone-name "$MAIN_DOMAIN" --name "$name" --yes 2>/tmp/rec-err.txt; then
+              is_not_found /tmp/rec-err.txt && return 0
+              echo "::warning::Could not delete ${label} record '${name}':"
+              cat /tmp/rec-err.txt >&2
+              ERRORS=$((ERRORS + 1))
+              return 0
+            fi
+            echo "Deleted ${label} record '${name}.${MAIN_DOMAIN}'"
+            REMOVED+=("${label} ${name}")
+          }
+
+          RECORD="${APP_NAME}.${TARGET_ENV}"
+          delete_record cname "$RECORD"                 true
+          delete_record txt   "asuid.${RECORD}"         true
+          delete_record txt   "_acme-challenge.${RECORD}" false
+
+          if [[ ${#REMOVED[@]} -eq 0 ]]; then
+            STATUS="none left in zone ${MAIN_DOMAIN}"
+          else
+            STATUS="removed from zone ${MAIN_DOMAIN}: $(IFS=','; echo "${REMOVED[*]}" | sed 's/,/, /g')"
+          fi
+          [[ "$ERRORS" -gt 0 ]] && STATUS="${STATUS}; ${ERRORS} error(s), see log"
+          finish "$STATUS"
+
       - name: Summary
         if: always()
         env:
@@ -581,6 +724,8 @@ jobs:
           RG_STATUS:       ${{ needs.delete-rg.outputs.resource_group_status }}
           BLOB_STATUS:     ${{ steps.state_blob.outputs.state_blob_status || 'Kept (destroy did not complete)' }}
           APP_REGS_STATUS: ${{ steps.app_regs.outputs.app_registrations_status }}
+          MAIN_DOMAIN:     ${{ needs.validate.outputs.main_domain }}
+          DNS_STATUS:      ${{ steps.dns_records.outputs.dns_records_status }}
         run: |
           {
             echo "## Delete App Resource Group"
@@ -594,4 +739,9 @@ jobs:
             echo "- GitHub environment cleanup: executed"
             echo "- OIDC federated credential cleanup: executed"
             echo "- Entra app registrations (\`app-${APP_NAME}-${ENVIRONMENT}\`, \`app-${APP_NAME}-${ENVIRONMENT}-e2e\`): ${APP_REGS_STATUS:-Unknown}"
+            if [[ -n "$MAIN_DOMAIN" ]]; then
+              echo "- Public DNS records (\`${APP_NAME}.${ENVIRONMENT}.${MAIN_DOMAIN}\`): ${DNS_STATUS:-Unknown}"
+            else
+              echo "- Public DNS records: not applicable (no \`main_domain\`)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -135,6 +135,11 @@ those resources entirely and report *less* drift than exists. Those inputs are
 therefore mandatory even though the underlying Terraform variable has a
 default. A wrong value fails loudly, which is the intended trade.
 
+On Azure `main_domain` stays optional, because a custom hostname is optional
+there. When the apps under sweep were provisioned with one, set
+`DRIFT_AZURE_MAIN_DOMAIN` (or the `main_domain` input) to the same value, or
+their custom hostname resources go unchecked.
+
 ### Environments exist but OIDC still fails
 
 Check the environment **name** matches exactly — the OIDC subject is
@@ -373,6 +378,37 @@ group is still deleted; re-run the failed jobs once access works.
 `Skipped (infra repo not found)` means the infrastructure repository was
 deleted before the teardown; the group is still deleted, but resources outside
 it are not. Delete repositories only after the teardown has finished.
+
+### Azure — custom hostname records remain in the public DNS zone after teardown
+
+The public zone of `main_domain` lives in its own resource group, so deleting
+the environment's group does not remove the app's records there. `tofu
+destroy` removes them, and the teardown's *Delete public DNS records* step
+catches what destroy left: the `<app>.<env>` CNAME (dev) and the
+`asuid.<app>.<env>` TXT, both only when their `app` / `environment` metadata
+matches, and any `_acme-challenge.<app>.<env>` TXT left by an interrupted
+certificate issuance. The per-environment summary lists what it removed. A
+missing zone or record is not an error, so re-running the teardown is safe.
+
+The step runs only when the teardown is given `main_domain`. A teardown
+dispatched without it leaves the records in place. Re-run the
+single-environment teardown with `main_domain` set (and
+`dns_zone_resource_group_name`, if the zone name is ambiguous), or delete them
+by hand:
+
+```bash
+az network dns record-set list -g <zone-rg> -z <domain> \
+  --query "[?contains(name, '<app>.<env>')].{name:name, type:type, metadata:metadata}" -o table
+az network dns record-set txt   delete -g <zone-rg> -z <domain> -n asuid.<app>.<env> --yes
+az network dns record-set cname delete -g <zone-rg> -z <domain> -n <app>.<env> --yes
+```
+
+A record whose metadata names another app or environment is left in place
+with a warning: it was not created by this environment's template, so check
+who owns it before deleting it.
+
+After a full teardown, no record whose name ends in `<app>.dev`,
+`<app>.staging` or `<app>.prod` should remain in the zone.
 
 ### Azure — `Delete resource group` fails with `deletion … failed after N min: …ResourceGroupDeletionBlocked…`
 

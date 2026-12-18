@@ -46,7 +46,7 @@ on:
     # Every OTHER parameter comes from repository variables on schedule runs
     # (DRIFT_AZURE_APP_NAMES, DRIFT_AZURE_ENVIRONMENTS, DRIFT_AZURE_TENANT_ID,
     # DRIFT_AZURE_SUBSCRIPTION_ID, DRIFT_AZURE_CLIENT_ID,
-    # DRIFT_AZURE_REGION).
+    # DRIFT_AZURE_REGION, and the optional DRIFT_AZURE_MAIN_DOMAIN).
     # Off-peak minute on purpose: GitHub's scheduler is best-effort and
     # top-of-hour slots are the most contended (delays of minutes to hours).
     # An odd minute doesn't guarantee punctuality, but avoids the worst of it.
@@ -80,6 +80,11 @@ on:
         description: Azure region of the resources under check (e.g. westeurope)
         type: string
         required: true
+      main_domain:
+        description: "Root domain the environments were provisioned with (leave empty when they use the default hostname only)"
+        type: string
+        required: false
+        default: ""
 
   workflow_call:
     inputs:
@@ -108,6 +113,11 @@ on:
         description: Azure region of the resources under check
         type: string
         required: true
+      main_domain:
+        description: "Root domain the environments were provisioned with; empty for the default hostname only"
+        type: string
+        required: false
+        default: ""
     secrets:
       gh_pat:
         description: PAT used to checkout the (possibly private) infra repos and open issues. Falls back to the GH_PAT repo secret.
@@ -150,6 +160,7 @@ jobs:
       azure_subscription_id: ${{ steps.params.outputs.azure_subscription_id }}
       azure_client_id:       ${{ steps.params.outputs.azure_client_id }}
       azure_region:          ${{ steps.params.outputs.azure_region }}
+      main_domain:           ${{ steps.params.outputs.main_domain }}
 
     steps:
       - name: Resolve inputs
@@ -162,6 +173,7 @@ jobs:
           IN_SUB:       ${{ inputs.azure_subscription_id }}
           IN_CLIENT:    ${{ inputs.azure_client_id }}
           IN_REGION:    ${{ inputs.azure_region }}
+          IN_DOMAIN:    ${{ inputs.main_domain }}
           # Schedule fallbacks (no inputs available on cron runs). All
           # DRIFT_-prefixed so it is unambiguous they exist solely to drive the
           # automated weekly drift sweep.
@@ -171,6 +183,7 @@ jobs:
           VAR_SUB:      ${{ vars.DRIFT_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT:   ${{ vars.DRIFT_AZURE_CLIENT_ID }}
           VAR_REGION:   ${{ vars.DRIFT_AZURE_REGION }}
+          VAR_DOMAIN:   ${{ vars.DRIFT_AZURE_MAIN_DOMAIN }}
           EVENT:        ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -181,6 +194,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID="${IN_SUB:-$VAR_SUB}"
           AZURE_CLIENT_ID="${IN_CLIENT:-$VAR_CLIENT}"
           REGION="${IN_REGION:-$VAR_REGION}"
+          MAIN_DOMAIN="${IN_DOMAIN:-$VAR_DOMAIN}"
 
           # A scheduled run on a repo where automated drift detection was
           # never set up (NO DRIFT_AZURE_* variable configured at all) is a
@@ -189,7 +203,7 @@ jobs:
           # notice. Anything PARTIALLY configured still fails loudly below:
           # that is a misconfiguration, and silence would hide it.
           if [[ "$EVENT" == "schedule" && -z "$APP_NAMES" && -z "$AZURE_TENANT_ID" \
-                && -z "$AZURE_SUBSCRIPTION_ID" && -z "$AZURE_CLIENT_ID" && -z "$REGION" ]]; then
+                && -z "$AZURE_SUBSCRIPTION_ID" && -z "$AZURE_CLIENT_ID" && -z "$REGION" && -z "$MAIN_DOMAIN" ]]; then
             echo "Automated drift detection is not configured — skipping the scheduled sweep."
             {
               echo "## Drift detection — skipped"
@@ -279,6 +293,7 @@ jobs:
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
             echo "azure_region=$REGION"
+            echo "main_domain=$MAIN_DOMAIN"
           } >> "$GITHUB_OUTPUT"
 
       - name: Summary
@@ -287,6 +302,7 @@ jobs:
           APPS: ${{ steps.params.outputs.apps }}
           ENVS: ${{ steps.params.outputs.environments }}
           LOC:  ${{ steps.params.outputs.azure_region }}
+          DOMAIN: ${{ steps.params.outputs.main_domain }}
         run: |
           {
             echo "## Drift detection — sweep parameters"
@@ -297,6 +313,7 @@ jobs:
             echo "| Applications | \`$APPS\` |"
             echo "| Environments | \`$ENVS\` |"
             echo "| Region       | \`$LOC\` |"
+            echo "| Main domain  | ${DOMAIN:+\`$DOMAIN\`}${DOMAIN:-none} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────────────────
@@ -373,6 +390,9 @@ jobs:
           RESOURCE_GROUP:    ${{ steps.names.outputs.resource_group }}
           REGION:            ${{ needs.resolve-inputs.outputs.azure_region }}
           REGISTRY:          ${{ vars.CONTAINER_REGISTRY_URL }}
+          # The template gates its custom hostname resources on
+          # `var.main_domain != ""`; the sweep must use the provisioning value.
+          MAIN_DOMAIN:       ${{ needs.resolve-inputs.outputs.main_domain }}
         run: |
           # GitHub invokes `run:` steps as `bash --noprofile --norc -e -o
           # pipefail {0}`, so errexit (-e) is ON by default. This step
@@ -508,6 +528,9 @@ jobs:
             printf 'azure_region           = "%s"\n' "$REGION"          >> terraform.tfvars
             printf 'container_image        = "%s"\n' "mcr.microsoft.com/appsvc/staticsite:latest" >> terraform.tfvars
             printf 'container_registry_url = "%s"\n' "${REGISTRY:-}"    >> terraform.tfvars
+            if [[ -n "$MAIN_DOMAIN" ]]; then
+              printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"    >> terraform.tfvars
+            fi
 
             tofu init \
               -input=false \
