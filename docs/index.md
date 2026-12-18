@@ -70,7 +70,7 @@ stack:
 
 | Cloud | Stack | Provision | Setup |
 |-------|-------|-----------|-------|
-| **Azure** | App Service (Linux, container) with VNet integration, Private Endpoint, Managed Identity, Microsoft Entra ID sign-in (App Service authentication), Key Vault per environment, Application Insights + Log Analytics, deployment slots | [form](provision-azure.html) | [guide](setup-azure.md) |
+| **Azure** | App Service (Linux, container) with VNet integration, Private Endpoint, Managed Identity, Microsoft Entra ID sign-in (App Service authentication), Key Vault per environment, Application Insights + Log Analytics, deployment slots, optional custom hostname `<app>.<env>.<domain>` on a public Azure DNS zone with Let's Encrypt certificates renewed by a reconcile run | [form](provision-azure.html) | [guide](setup-azure.md) |
 | **AWS** | ECS Fargate behind an Application Load Balancer, with VPC + NAT, ACM certificates, Cognito authentication at the load balancer, CloudWatch logs and alarms, X-Ray, CodeDeploy blue/green | [form](provision-aws.html) | [guide](setup-aws.md) |
 
 The GitHub side of the setup is [identical for every
@@ -304,6 +304,11 @@ scripts/trigger-provision-aws.sh \
       --app-template-repo   your-org/template-helloworld-express \
       --container-image     your-org/template-helloworld-express:sha-af53b68
 ```
+
+On Azure `--main-domain` (and `--dns-zone-resource-group`, when the zone's
+name is ambiguous in the subscription) are optional: without them each
+environment keeps its default `*.azurewebsites.net` hostname. On AWS
+`--main-domain` is required.
 
 Flags fall back to upper-case env vars (`ENVIRONMENT`, `APP_NAME`, …) and the
 scripts auto-detect the platform repo from the current git remote. `--help`

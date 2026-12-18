@@ -34,6 +34,16 @@ on:
         description: "Azure region for all the resources, e.g. westeurope (optional — falls back to the PROVISION_AZURE_REGION repository variable)"
         type: string
         required: false
+      main_domain:
+        description: "Root domain of an existing public Azure DNS zone (e.g. example.com); when set, each environment is also served at <app_name>.<env>.<main_domain> with its own certificate. Empty keeps the default *.azurewebsites.net hostname only"
+        type: string
+        required: false
+        default: ""
+      dns_zone_resource_group_name:
+        description: "Resource group of the main_domain DNS zone; empty looks the zone up by name across the subscription"
+        type: string
+        required: false
+        default: ""
       infra_template_repo:
         description: "Template repo for the infrastructure (e.g. owner/template-terraform-azure-webapp)"
         type: string
@@ -122,6 +132,8 @@ jobs:
       azure_subscription_id:   ${{ steps.params.outputs.azure_subscription_id }}
       azure_client_id:         ${{ steps.params.outputs.azure_client_id }}
       azure_region:            ${{ steps.params.outputs.azure_region }}
+      main_domain:             ${{ steps.params.outputs.main_domain }}
+      dns_zone_resource_group_name: ${{ steps.params.outputs.dns_zone_resource_group_name }}
       infra_template_repo:     ${{ steps.params.outputs.infra_template_repo }}
       app_template_repo:       ${{ steps.params.outputs.app_template_repo }}
       infra_template_ref:      ${{ steps.params.outputs.infra_template_ref }}
@@ -149,6 +161,8 @@ jobs:
           WD_SUB_ID:             ${{ github.event.inputs.azure_subscription_id }}
           WD_CLIENT_ID:          ${{ github.event.inputs.azure_client_id }}
           WD_REGION:             ${{ github.event.inputs.azure_region }}
+          WD_MAIN_DOMAIN:        ${{ github.event.inputs.main_domain }}
+          WD_DNS_ZONE_RG:        ${{ github.event.inputs.dns_zone_resource_group_name }}
           WD_INFRA_TEMPLATE:     ${{ github.event.inputs.infra_template_repo }}
           WD_INFRA_TEMPLATE_REF: ${{ github.event.inputs.infra_template_ref }}
           WD_APP_TEMPLATE:       ${{ github.event.inputs.app_template_repo }}
@@ -165,6 +179,8 @@ jobs:
           RD_SUB_ID:             ${{ github.event.client_payload.azure_subscription_id }}
           RD_CLIENT_ID:          ${{ github.event.client_payload.azure_client_id }}
           RD_REGION:             ${{ github.event.client_payload.azure_region }}
+          RD_MAIN_DOMAIN:        ${{ github.event.client_payload.main_domain }}
+          RD_DNS_ZONE_RG:        ${{ github.event.client_payload.dns_zone_resource_group_name }}
           RD_INFRA_TEMPLATE:     ${{ github.event.client_payload.infra_template_repo }}
           RD_INFRA_TEMPLATE_REF: ${{ github.event.client_payload.infra_template_ref }}
           RD_APP_TEMPLATE:       ${{ github.event.client_payload.app_template_repo }}
@@ -192,6 +208,8 @@ jobs:
           AZURE_SUBSCRIPTION_ID="${WD_SUB_ID:-${RD_SUB_ID:-$VAR_SUB_ID}}"
           AZURE_CLIENT_ID="${WD_CLIENT_ID:-${RD_CLIENT_ID:-$VAR_CLIENT_ID}}"
           AZURE_REGION="${WD_REGION:-${RD_REGION:-$VAR_REGION}}"
+          MAIN_DOMAIN="${WD_MAIN_DOMAIN:-$RD_MAIN_DOMAIN}"
+          DNS_ZONE_RG="${WD_DNS_ZONE_RG:-$RD_DNS_ZONE_RG}"
           INFRA_TEMPLATE_REPO="${WD_INFRA_TEMPLATE:-$RD_INFRA_TEMPLATE}"
           INFRA_TEMPLATE_REF="${WD_INFRA_TEMPLATE_REF:-$RD_INFRA_TEMPLATE_REF}"
           APP_TEMPLATE_REPO="${WD_APP_TEMPLATE:-$RD_APP_TEMPLATE}"
@@ -286,6 +304,17 @@ jobs:
             exit 1
           fi
 
+          # Optional custom hostname. The zone resource group only narrows the
+          # lookup of the main_domain zone, so it is meaningless without it.
+          if [[ -n "$MAIN_DOMAIN" ]] && ! [[ "$MAIN_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]]; then
+            echo "::error::main_domain must be a lowercase DNS name such as example.com, without scheme, trailing dot or app prefix (got '${MAIN_DOMAIN}')"
+            exit 1
+          fi
+          if [[ -n "$DNS_ZONE_RG" && -z "$MAIN_DOMAIN" ]]; then
+            echo "::error::dns_zone_resource_group_name is set but main_domain is empty — pass main_domain too, or drop dns_zone_resource_group_name"
+            exit 1
+          fi
+
           # Registry credentials: the resource IDs of the Key Vault secrets
           # holding the username and the token, both or neither, in one vault.
           check_kv_secret_id () {  # <input name> <value>
@@ -331,6 +360,8 @@ jobs:
             echo "azure_subscription_id=$AZURE_SUBSCRIPTION_ID"
             echo "azure_client_id=$AZURE_CLIENT_ID"
             echo "azure_region=$AZURE_REGION"
+            echo "main_domain=$MAIN_DOMAIN"
+            echo "dns_zone_resource_group_name=$DNS_ZONE_RG"
             echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
             echo "infra_template_ref=$INFRA_TEMPLATE_REF"
             echo "app_template_repo=$APP_TEMPLATE_REPO"
@@ -376,6 +407,8 @@ jobs:
           APP_NAME:       ${{ steps.params.outputs.app_name }}
           ENVIRONMENT:    ${{ steps.params.outputs.environment }}
           AZURE_REGION:   ${{ steps.params.outputs.azure_region }}
+          MAIN_DOMAIN:    ${{ steps.params.outputs.main_domain }}
+          DNS_ZONE_RG:    ${{ steps.params.outputs.dns_zone_resource_group_name }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           REGISTRY_USER_ID: ${{ steps.params.outputs.azure_registry_username_secret_id }}
@@ -392,6 +425,7 @@ jobs:
           | App name         | \`$APP_NAME\`       |
           | Environment      | \`$ENVIRONMENT\`    |
           | Region           | \`$AZURE_REGION\`   |
+          | Main domain      | ${MAIN_DOMAIN:+\`$MAIN_DOMAIN\`}${MAIN_DOMAIN:-none — default hostname only} |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
@@ -401,6 +435,9 @@ jobs:
           | Registry username secret | \`$REGISTRY_USER_ID\` |
           | Registry token secret | \`$REGISTRY_PASS_ID\` |
           EOF
+          fi
+          if [[ -n "$DNS_ZONE_RG" ]]; then
+            echo "| DNS zone resource group | \`$DNS_ZONE_RG\` |" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # ────────────────────────────────────────────────────────────────────────────
@@ -754,6 +791,8 @@ jobs:
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
           REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
           REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
+          MAIN_DOMAIN:            ${{ needs.resolve-inputs.outputs.main_domain }}
+          DNS_ZONE_RG:            ${{ needs.resolve-inputs.outputs.dns_zone_resource_group_name }}
         run: |
           # Write tfvars using printf to avoid shell interpolation of HCL syntax.
           printf 'app_name               = "%s"\n' "$APP_NAME"                > terraform.tfvars
@@ -764,6 +803,12 @@ jobs:
           if [[ -n "$REGISTRY_PASS_ID" ]]; then
             printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
             printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
+          fi
+          if [[ -n "$MAIN_DOMAIN" ]]; then
+            printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"            >> terraform.tfvars
+          fi
+          if [[ -n "$DNS_ZONE_RG" ]]; then
+            printf 'dns_zone_resource_group_name = "%s"\n' "$DNS_ZONE_RG"     >> terraform.tfvars
           fi
 
       - name: OpenTofu init
@@ -895,6 +940,8 @@ jobs:
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
           REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
           REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
+          MAIN_DOMAIN:            ${{ needs.resolve-inputs.outputs.main_domain }}
+          DNS_ZONE_RG:            ${{ needs.resolve-inputs.outputs.dns_zone_resource_group_name }}
         run: |
           # Must match the plan job's tfvars exactly — a `region` that differs
           # between plan and apply would move every resource to another region.
@@ -906,6 +953,12 @@ jobs:
           if [[ -n "$REGISTRY_PASS_ID" ]]; then
             printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
             printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
+          fi
+          if [[ -n "$MAIN_DOMAIN" ]]; then
+            printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"            >> terraform.tfvars
+          fi
+          if [[ -n "$DNS_ZONE_RG" ]]; then
+            printf 'dns_zone_resource_group_name = "%s"\n' "$DNS_ZONE_RG"     >> terraform.tfvars
           fi
 
       - name: OpenTofu init
@@ -989,7 +1042,13 @@ jobs:
           # they are empty when auth_enabled=false (and absent on template refs
           # without Entra authentication). Only names, IDs and commands are
           # printed, never a secret value.
-          WEBAPP_HOST=$(tofu output -raw default_hostname 2>/dev/null || true)
+          # app_url is the custom hostname URL when main_domain is set; template
+          # refs that predate it only have default_hostname.
+          APP_URL=$(tofu output -raw app_url 2>/dev/null || true)
+          if [[ -z "$APP_URL" ]]; then
+            WEBAPP_HOST=$(tofu output -raw default_hostname 2>/dev/null || true)
+            APP_URL="${WEBAPP_HOST:+https://${WEBAPP_HOST}}"
+          fi
           KV_NAME=$(tofu output -raw key_vault_name 2>/dev/null || true)
           AUTH_CLIENT_ID=$(tofu output -raw auth_client_id 2>/dev/null || true)
           E2E_CLIENT_ID=$(tofu output -raw e2e_client_id 2>/dev/null || true)
@@ -1003,7 +1062,7 @@ jobs:
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| Application URL | ${WEBAPP_HOST:+https://${WEBAPP_HOST} }(${REACH}) |"
+            echo "| Application URL | ${APP_URL:+${APP_URL} }(${REACH}) |"
             if [[ -n "$REGISTRY_PASS_ID" ]]; then
               echo "| Registry pull credentials | username in Key Vault secret \`${REGISTRY_USER_ID}\`, token in Key Vault secret \`${REGISTRY_PASS_ID}\` |"
             fi
@@ -1070,6 +1129,8 @@ jobs:
       azure_tenant_id:       ${{ needs.resolve-inputs.outputs.azure_tenant_id }}
       azure_subscription_id: ${{ needs.resolve-inputs.outputs.azure_subscription_id }}
       azure_client_id:       ${{ needs.resolve-inputs.outputs.azure_client_id }}
+      # Adds the template's custom hostname checks when set.
+      main_domain:           ${{ needs.resolve-inputs.outputs.main_domain }}
       # The verification logic lives in the provisioned infra repo (seeded from
       # the infra template at scripts/verify.sh), not in this orchestrator.
       infra_repo:            ${{ needs.resolve-inputs.outputs.infra_repo_full }}

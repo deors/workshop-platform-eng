@@ -178,6 +178,7 @@
       <li>Private endpoint for inbound traffic (public endpoint also open in dev only, for runner smoke tests)</li>
       <li>Autoscale rules (1–3 staging, 3–10 prod)</li>
       <li>Diagnostic settings on Web App and App Service Plan</li>
+      <li>With a root domain: the custom hostname <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> bound with a Let's Encrypt certificate kept in the environment's Key Vault, an <code>asuid</code> ownership TXT record in the public zone, a public CNAME in dev, and a VNet-private DNS record for the private endpoint in staging and prod; the run report shows this hostname as the application URL</li>
     </ul>
     <p>When an application template repo is provided: the app repo from the template, GitHub Environments + variables, the OIDC fed-cred per env, and a tracking issue summarising the run. This phase is skipped when no application template is given.</p>
   </section>
@@ -218,6 +219,22 @@
           </select>
           <span class="hint">Which environment(s) to provision/reconcile in this run.</span>
           <div class="field-error" data-for="environment">Required.</div>
+        </div>
+
+        <div>
+          <label for="main_domain">Root domain <span class="hint" style="display:inline;">(optional)</span></label>
+          <input type="text" id="main_domain" name="main_domain"
+                 placeholder="example.com"
+                 pattern="^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$" />
+          <span class="hint">Existing public Azure DNS zone in the platform subscription. Each environment is also served at <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> with a Let's Encrypt certificate. Empty ⇒ default <code>*.azurewebsites.net</code> hostname only.</span>
+          <div class="field-error" data-for="main_domain">Must be a lowercase domain name, e.g. <code>example.com</code>.</div>
+        </div>
+
+        <div>
+          <label for="dns_zone_resource_group_name">DNS zone resource group <span class="hint" style="display:inline;">(optional)</span></label>
+          <input type="text" id="dns_zone_resource_group_name" name="dns_zone_resource_group_name"
+                 placeholder="rg-dns" />
+          <span class="hint">Only needed when several zones in the subscription share the root domain's name; empty ⇒ the zone is looked up by name. Ignored without a root domain.</span>
         </div>
 
       </div>
@@ -461,9 +478,12 @@
       });
     }
     ['infra_template_ref', 'app_template_repo', 'app_template_ref',
-     'ci_workflow_file'].forEach(id => {
+     'ci_workflow_file', 'main_domain'].forEach(id => {
       if (v(id)) payload.client_payload[id] = v(id);
     });
+    if (v('main_domain') && v('dns_zone_resource_group_name')) {
+      payload.client_payload.dns_zone_resource_group_name = v('dns_zone_resource_group_name');
+    }
     return payload;
   }
 

@@ -38,6 +38,14 @@ Optional:
                                             (falls back to PROVISION_AZURE_CLIENT_ID)
   --azure-region            <region>      AZURE_REGION
                                             (falls back to PROVISION_AZURE_REGION)
+  --main-domain             <domain>      MAIN_DOMAIN
+                                            (root domain of an existing public Azure
+                                             DNS zone; each environment is also served
+                                             at <app>.<env>.<domain>. Default: empty —
+                                             default *.azurewebsites.net hostname only)
+  --dns-zone-resource-group <name>        DNS_ZONE_RESOURCE_GROUP
+                                            (resource group of that zone; default:
+                                             empty — the zone is looked up by name)
   --app-template-repo       <owner/name>  APP_TEMPLATE_REPO
                                             (default: empty — provisions
                                              infrastructure only, no app repo)
@@ -95,6 +103,8 @@ AZURE_TENANT_ID="${AZURE_TENANT_ID:-}"
 AZURE_SUBSCRIPTION_ID="${AZURE_SUBSCRIPTION_ID:-}"
 AZURE_CLIENT_ID="${AZURE_CLIENT_ID:-}"
 AZURE_REGION="${AZURE_REGION:-}"
+MAIN_DOMAIN="${MAIN_DOMAIN:-}"
+DNS_ZONE_RESOURCE_GROUP="${DNS_ZONE_RESOURCE_GROUP:-}"
 INFRA_TEMPLATE_REPO="${INFRA_TEMPLATE_REPO:-}"
 INFRA_TEMPLATE_REF="${INFRA_TEMPLATE_REF:-}"
 APP_TEMPLATE_REPO="${APP_TEMPLATE_REPO:-}"
@@ -114,6 +124,8 @@ while [[ $# -gt 0 ]]; do
     --azure-subscription-id)  AZURE_SUBSCRIPTION_ID="$2";  shift 2 ;;
     --azure-client-id)        AZURE_CLIENT_ID="$2";        shift 2 ;;
     --azure-region)           AZURE_REGION="$2";           shift 2 ;;
+    --main-domain)            MAIN_DOMAIN="$2";            shift 2 ;;
+    --dns-zone-resource-group) DNS_ZONE_RESOURCE_GROUP="$2"; shift 2 ;;
     --infra-template-repo)    INFRA_TEMPLATE_REPO="$2";    shift 2 ;;
     --infra-template-ref)     INFRA_TEMPLATE_REF="$2";     shift 2 ;;
     --app-template-repo)      APP_TEMPLATE_REPO="$2";      shift 2 ;;
@@ -169,6 +181,8 @@ PAYLOAD=$(jq -nc \
   --arg sub        "$AZURE_SUBSCRIPTION_ID" \
   --arg cid        "$AZURE_CLIENT_ID" \
   --arg region     "$AZURE_REGION" \
+  --arg domain     "$MAIN_DOMAIN" \
+  --arg zone_rg    "$DNS_ZONE_RESOURCE_GROUP" \
   --arg infra_tmpl "$INFRA_TEMPLATE_REPO" \
   --arg infra_ref  "$INFRA_TEMPLATE_REF" \
   --arg app_tmpl   "$APP_TEMPLATE_REPO" \
@@ -190,6 +204,8 @@ PAYLOAD=$(jq -nc \
     + (if $sub       != "" then {azure_subscription_id:  $sub}       else {} end)
     + (if $cid       != "" then {azure_client_id:        $cid}       else {} end)
     + (if $region    != "" then {azure_region:           $region}    else {} end)
+    + (if $domain    != "" then {main_domain:            $domain}    else {} end)
+    + (if $zone_rg   != "" then {dns_zone_resource_group_name: $zone_rg} else {} end)
     + (if $infra_ref != "" then {infra_template_ref:     $infra_ref} else {} end)
     + (if $app_tmpl  != "" then {app_template_repo:      $app_tmpl}  else {} end)
     + (if $app_ref   != "" then {app_template_ref:       $app_ref}   else {} end)
