@@ -62,13 +62,13 @@ on:
         type: string
         required: false
         default: ""
-      container_registry_username:
-        description: "Username for a private username + token registry, paired with azure_registry_secret_id (optional — falls back to the PROVISION_AZURE_REGISTRY_USERNAME repository variable; empty for public images or ACR); ignored in reconcile runs"
+      azure_registry_username_secret_id:
+        description: "Resource ID of the Key Vault secret holding the registry username (/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>), paired with azure_registry_password_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID repository variable; empty for public images or ACR); ignored in reconcile runs"
         type: string
         required: false
         default: ""
-      azure_registry_secret_id:
-        description: "Resource ID of the Key Vault secret holding the registry token (/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>), paired with container_registry_username (optional — falls back to the PROVISION_AZURE_REGISTRY_SECRET_ID repository variable); ignored in reconcile runs"
+      azure_registry_password_secret_id:
+        description: "Resource ID of the Key Vault secret holding the registry token, paired with azure_registry_username_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID repository variable; empty for public images or ACR); ignored in reconcile runs"
         type: string
         required: false
         default: ""
@@ -129,8 +129,8 @@ jobs:
       with_app_repo:           ${{ steps.params.outputs.with_app_repo }}
       container_image:         ${{ steps.params.outputs.container_image }}
       container_registry_url:  ${{ steps.params.outputs.container_registry_url }}
-      container_registry_username: ${{ steps.params.outputs.container_registry_username }}
-      azure_registry_secret_id:    ${{ steps.params.outputs.azure_registry_secret_id }}
+      azure_registry_username_secret_id: ${{ steps.params.outputs.azure_registry_username_secret_id }}
+      azure_registry_password_secret_id: ${{ steps.params.outputs.azure_registry_password_secret_id }}
       container_image_full:    ${{ steps.params.outputs.container_image_full }}
       ci_workflow_file:        ${{ steps.params.outputs.ci_workflow_file }}
       tfstate_storage_account: ${{ steps.tfstate_names.outputs.storage_account }}
@@ -155,8 +155,8 @@ jobs:
           WD_APP_TEMPLATE_REF:   ${{ github.event.inputs.app_template_ref }}
           WD_IMAGE:              ${{ github.event.inputs.container_image }}
           WD_REGISTRY:           ${{ github.event.inputs.container_registry_url }}
-          WD_REGISTRY_USERNAME:  ${{ github.event.inputs.container_registry_username }}
-          WD_REGISTRY_SECRET:    ${{ github.event.inputs.azure_registry_secret_id }}
+          WD_REGISTRY_USER_ID:   ${{ github.event.inputs.azure_registry_username_secret_id }}
+          WD_REGISTRY_PASS_ID:   ${{ github.event.inputs.azure_registry_password_secret_id }}
           WD_CI_FILE:            ${{ github.event.inputs.ci_workflow_file }}
           # repository_dispatch values (client_payload)
           RD_APP:                ${{ github.event.client_payload.app_name }}
@@ -171,8 +171,8 @@ jobs:
           RD_APP_TEMPLATE_REF:   ${{ github.event.client_payload.app_template_ref }}
           RD_IMAGE:              ${{ github.event.client_payload.container_image }}
           RD_REGISTRY:           ${{ github.event.client_payload.container_registry_url }}
-          RD_REGISTRY_USERNAME:  ${{ github.event.client_payload.container_registry_username }}
-          RD_REGISTRY_SECRET:    ${{ github.event.client_payload.azure_registry_secret_id }}
+          RD_REGISTRY_USER_ID:   ${{ github.event.client_payload.azure_registry_username_secret_id }}
+          RD_REGISTRY_PASS_ID:   ${{ github.event.client_payload.azure_registry_password_secret_id }}
           RD_CI_FILE:            ${{ github.event.client_payload.ci_workflow_file }}
           # Organization defaults for the target-cloud parameters (Actions
           # repository variables). Inputs always override them.
@@ -180,8 +180,8 @@ jobs:
           VAR_SUB_ID:            ${{ vars.PROVISION_AZURE_SUBSCRIPTION_ID }}
           VAR_CLIENT_ID:         ${{ vars.PROVISION_AZURE_CLIENT_ID }}
           VAR_REGION:            ${{ vars.PROVISION_AZURE_REGION }}
-          VAR_REGISTRY_USERNAME: ${{ vars.PROVISION_AZURE_REGISTRY_USERNAME }}
-          VAR_REGISTRY_SECRET:   ${{ vars.PROVISION_AZURE_REGISTRY_SECRET_ID }}
+          VAR_REGISTRY_USER_ID:  ${{ vars.PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID }}
+          VAR_REGISTRY_PASS_ID:  ${{ vars.PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID }}
           OWNER:                 ${{ github.repository_owner }}
         run: |
           APP_NAME="${WD_APP:-$RD_APP}"
@@ -198,8 +198,8 @@ jobs:
           APP_TEMPLATE_REF="${WD_APP_TEMPLATE_REF:-$RD_APP_TEMPLATE_REF}"
           CONTAINER_IMAGE="${WD_IMAGE:-$RD_IMAGE}"
           CONTAINER_REGISTRY_URL="${WD_REGISTRY:-${RD_REGISTRY:-ghcr.io}}"
-          CONTAINER_REGISTRY_USERNAME="${WD_REGISTRY_USERNAME:-${RD_REGISTRY_USERNAME:-$VAR_REGISTRY_USERNAME}}"
-          AZURE_REGISTRY_SECRET_ID="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
+          AZURE_REGISTRY_USERNAME_SECRET_ID="${WD_REGISTRY_USER_ID:-${RD_REGISTRY_USER_ID:-$VAR_REGISTRY_USER_ID}}"
+          AZURE_REGISTRY_PASSWORD_SECRET_ID="${WD_REGISTRY_PASS_ID:-${RD_REGISTRY_PASS_ID:-$VAR_REGISTRY_PASS_ID}}"
           CI_WORKFLOW_FILE="${WD_CI_FILE:-${RD_CI_FILE:-ci.yml}}"
 
           MISSING=()
@@ -286,31 +286,38 @@ jobs:
             exit 1
           fi
 
-          # Registry credentials: a username plus the resource ID of the Key
-          # Vault secret holding the token, both or neither.
-          if [[ "$AZURE_REGISTRY_SECRET_ID" =~ ^[A-Za-z]+:// ]]; then
-            KV_HOST="${AZURE_REGISTRY_SECRET_ID#*://}"
-            KV_VAULT="${KV_HOST%%.*}"
-            KV_SECRET="${AZURE_REGISTRY_SECRET_ID#*/secrets/}"
-            KV_SECRET="${KV_SECRET%%/*}"
-            [[ "$AZURE_REGISTRY_SECRET_ID" == */secrets/* ]] || KV_SECRET="<name>"
-            echo "::error::azure_registry_secret_id must be the secret's resource ID, not its URI '${AZURE_REGISTRY_SECRET_ID}'. Build it as /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/${KV_VAULT}/secrets/${KV_SECRET}, e.g. echo \"\$(az keyvault show --name ${KV_VAULT} --query id -o tsv)/secrets/${KV_SECRET}\""
+          # Registry credentials: the resource IDs of the Key Vault secrets
+          # holding the username and the token, both or neither, in one vault.
+          check_kv_secret_id () {  # <input name> <value>
+            local name="$1" id="$2" host vault secret
+            [[ -z "$id" ]] && return 0
+            if [[ "$id" =~ ^[A-Za-z]+:// ]]; then
+              host="${id#*://}"; vault="${host%%.*}"
+              secret="${id#*/secrets/}"; secret="${secret%%/*}"
+              [[ "$id" == */secrets/* ]] || secret="<name>"
+              echo "::error::${name} must be the secret's resource ID, not its URI '${id}'. Build it as /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/${vault}/secrets/${secret}, e.g. echo \"\$(az keyvault show --name ${vault} --query id -o tsv)/secrets/${secret}\""
+              exit 1
+            fi
+            if ! [[ "$(tr '[:upper:]' '[:lower:]' <<<"$id")" =~ ^/subscriptions/[^/]+/resourcegroups/[^/]+/providers/microsoft\.keyvault/vaults/[^/]+/secrets/[^/]+$ ]]; then
+              echo "::error::${name} must be a Key Vault secret resource ID: /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name> (got '${id}')"
+              exit 1
+            fi
+          }
+          check_kv_secret_id azure_registry_username_secret_id "$AZURE_REGISTRY_USERNAME_SECRET_ID"
+          check_kv_secret_id azure_registry_password_secret_id "$AZURE_REGISTRY_PASSWORD_SECRET_ID"
+          if [[ -n "$AZURE_REGISTRY_USERNAME_SECRET_ID" && -z "$AZURE_REGISTRY_PASSWORD_SECRET_ID" ]] \
+             || [[ -z "$AZURE_REGISTRY_USERNAME_SECRET_ID" && -n "$AZURE_REGISTRY_PASSWORD_SECRET_ID" ]]; then
+            echo "::error::azure_registry_username_secret_id and azure_registry_password_secret_id go together — pass both (input, client_payload or the PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID / PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID repository variables), or neither for public images and ACR"
             exit 1
           fi
-          KV_ID_LC=$(tr '[:upper:]' '[:lower:]' <<<"$AZURE_REGISTRY_SECRET_ID")
-          if [[ -n "$AZURE_REGISTRY_SECRET_ID" ]] && ! [[ "$KV_ID_LC" =~ ^/subscriptions/[^/]+/resourcegroups/[^/]+/providers/microsoft\.keyvault/vaults/[^/]+/secrets/[^/]+$ ]]; then
-            echo "::error::azure_registry_secret_id must be a Key Vault secret resource ID: /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name> (got '${AZURE_REGISTRY_SECRET_ID}')"
-            exit 1
+          if [[ -n "$AZURE_REGISTRY_USERNAME_SECRET_ID" ]]; then
+            USER_VAULT=$(tr '[:upper:]' '[:lower:]' <<<"${AZURE_REGISTRY_USERNAME_SECRET_ID%/secrets/*}")
+            PASS_VAULT=$(tr '[:upper:]' '[:lower:]' <<<"${AZURE_REGISTRY_PASSWORD_SECRET_ID%/secrets/*}")
+            if [[ "$USER_VAULT" != "$PASS_VAULT" ]]; then
+              echo "::error::azure_registry_username_secret_id and azure_registry_password_secret_id must be in the same Key Vault — the app's identity is granted access on one vault"
+              exit 1
+            fi
           fi
-          if [[ -n "$CONTAINER_REGISTRY_USERNAME" && -z "$AZURE_REGISTRY_SECRET_ID" ]]; then
-            echo "::error::container_registry_username is set but azure_registry_secret_id is not — pass both (input, client_payload or the PROVISION_AZURE_REGISTRY_USERNAME / PROVISION_AZURE_REGISTRY_SECRET_ID repository variables), or neither for public images and ACR"
-            exit 1
-          fi
-          if [[ -z "$CONTAINER_REGISTRY_USERNAME" && -n "$AZURE_REGISTRY_SECRET_ID" ]]; then
-            echo "::error::azure_registry_secret_id is set but container_registry_username is not — pass both (input, client_payload or the PROVISION_AZURE_REGISTRY_USERNAME / PROVISION_AZURE_REGISTRY_SECRET_ID repository variables), or neither for public images and ACR"
-            exit 1
-          fi
-
           # Note: azure_tenant_id, azure_subscription_id and azure_client_id
           # identify Azure resources and principals. They are not secrets in an
           # OIDC flow (security comes from the federated credential subject
@@ -331,8 +338,8 @@ jobs:
             echo "with_app_repo=$WITH_APP_REPO"
             echo "container_image=$CONTAINER_IMAGE"
             echo "container_registry_url=$CONTAINER_REGISTRY_URL"
-            echo "container_registry_username=$CONTAINER_REGISTRY_USERNAME"
-            echo "azure_registry_secret_id=$AZURE_REGISTRY_SECRET_ID"
+            echo "azure_registry_username_secret_id=$AZURE_REGISTRY_USERNAME_SECRET_ID"
+            echo "azure_registry_password_secret_id=$AZURE_REGISTRY_PASSWORD_SECRET_ID"
             echo "container_image_full=$CONTAINER_IMAGE_FULL"
             echo "ci_workflow_file=$CI_WORKFLOW_FILE"
             echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
@@ -371,8 +378,8 @@ jobs:
           AZURE_REGION:   ${{ steps.params.outputs.azure_region }}
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
-          REGISTRY_USER:  ${{ steps.params.outputs.container_registry_username }}
-          REGISTRY_SECRET: ${{ steps.params.outputs.azure_registry_secret_id }}
+          REGISTRY_USER_ID: ${{ steps.params.outputs.azure_registry_username_secret_id }}
+          REGISTRY_PASS_ID: ${{ steps.params.outputs.azure_registry_password_secret_id }}
           TRIGGER:        ${{ github.event_name }}
           WITH_APP_REPO:  ${{ steps.params.outputs.with_app_repo }}
         run: |
@@ -389,10 +396,10 @@ jobs:
           | Registry         | \`$REGISTRY\`       |
           | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
-          if [[ -n "$REGISTRY_USER" ]]; then
+          if [[ -n "$REGISTRY_PASS_ID" ]]; then
             cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          | Registry username | \`$REGISTRY_USER\` |
-          | Registry token secret | \`$REGISTRY_SECRET\` |
+          | Registry username secret | \`$REGISTRY_USER_ID\` |
+          | Registry token secret | \`$REGISTRY_PASS_ID\` |
           EOF
           fi
 
@@ -427,7 +434,7 @@ jobs:
           APP_TEMPLATE_REPO:    ${{ needs.resolve-inputs.outputs.app_template_repo }}
           APP_TEMPLATE_REF:     ${{ needs.resolve-inputs.outputs.app_template_ref }}
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
-          REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.azure_registry_secret_id }}
+          REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
           NVD_API_KEY_SET:      ${{ secrets.NVD_API_KEY != '' }}
         run: |
           scripts/preflight-inputs.sh
@@ -745,8 +752,8 @@ jobs:
           AZURE_REGION:           ${{ needs.resolve-inputs.outputs.azure_region }}
           CONTAINER_IMAGE:        ${{ needs.resolve-inputs.outputs.container_image }}
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
-          REGISTRY_USERNAME:      ${{ needs.resolve-inputs.outputs.container_registry_username }}
-          REGISTRY_SECRET_ID:     ${{ needs.resolve-inputs.outputs.azure_registry_secret_id }}
+          REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
+          REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
         run: |
           # Write tfvars using printf to avoid shell interpolation of HCL syntax.
           printf 'app_name               = "%s"\n' "$APP_NAME"                > terraform.tfvars
@@ -754,9 +761,9 @@ jobs:
           printf 'azure_region           = "%s"\n' "$AZURE_REGION"           >> terraform.tfvars
           printf 'container_image        = "%s"\n' "$CONTAINER_IMAGE"        >> terraform.tfvars
           printf 'container_registry_url = "%s"\n' "$CONTAINER_REGISTRY_URL" >> terraform.tfvars
-          if [[ -n "$REGISTRY_SECRET_ID" ]]; then
-            printf 'container_registry_username    = "%s"\n' "$REGISTRY_USERNAME"  >> terraform.tfvars
-            printf 'registry_credentials_secret_id = "%s"\n' "$REGISTRY_SECRET_ID" >> terraform.tfvars
+          if [[ -n "$REGISTRY_PASS_ID" ]]; then
+            printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
+            printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
           fi
 
       - name: OpenTofu init
@@ -886,8 +893,8 @@ jobs:
           AZURE_REGION:           ${{ needs.resolve-inputs.outputs.azure_region }}
           CONTAINER_IMAGE:        ${{ needs.resolve-inputs.outputs.container_image }}
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
-          REGISTRY_USERNAME:      ${{ needs.resolve-inputs.outputs.container_registry_username }}
-          REGISTRY_SECRET_ID:     ${{ needs.resolve-inputs.outputs.azure_registry_secret_id }}
+          REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
+          REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
         run: |
           # Must match the plan job's tfvars exactly — a `region` that differs
           # between plan and apply would move every resource to another region.
@@ -896,9 +903,9 @@ jobs:
           printf 'azure_region           = "%s"\n' "$AZURE_REGION"           >> terraform.tfvars
           printf 'container_image        = "%s"\n' "$CONTAINER_IMAGE"        >> terraform.tfvars
           printf 'container_registry_url = "%s"\n' "$CONTAINER_REGISTRY_URL" >> terraform.tfvars
-          if [[ -n "$REGISTRY_SECRET_ID" ]]; then
-            printf 'container_registry_username    = "%s"\n' "$REGISTRY_USERNAME"  >> terraform.tfvars
-            printf 'registry_credentials_secret_id = "%s"\n' "$REGISTRY_SECRET_ID" >> terraform.tfvars
+          if [[ -n "$REGISTRY_PASS_ID" ]]; then
+            printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
+            printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
           fi
 
       - name: OpenTofu init
@@ -973,8 +980,8 @@ jobs:
         env:
           APP_NAME:    ${{ needs.resolve-inputs.outputs.app_name }}
           ENVIRONMENT: ${{ matrix.environment }}
-          REGISTRY_USERNAME:  ${{ needs.resolve-inputs.outputs.container_registry_username }}
-          REGISTRY_SECRET_ID: ${{ needs.resolve-inputs.outputs.azure_registry_secret_id }}
+          REGISTRY_USER_ID: ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
+          REGISTRY_PASS_ID: ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
         run: |
           # The access block (URL, sign-in, credential commands) goes to a file
           # so the final summary and the app tracking issue can reuse it
@@ -997,8 +1004,8 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Application URL | ${WEBAPP_HOST:+https://${WEBAPP_HOST} }(${REACH}) |"
-            if [[ -n "$REGISTRY_SECRET_ID" ]]; then
-              echo "| Registry pull credentials | user \`${REGISTRY_USERNAME}\`, token in Key Vault secret \`${REGISTRY_SECRET_ID}\` |"
+            if [[ -n "$REGISTRY_PASS_ID" ]]; then
+              echo "| Registry pull credentials | username in Key Vault secret \`${REGISTRY_USER_ID}\`, token in Key Vault secret \`${REGISTRY_PASS_ID}\` |"
             fi
             if [[ -n "$AUTH_CLIENT_ID" ]]; then
               echo "| Sign-in | Microsoft Entra ID on every request; browsers are redirected to sign-in, API clients without a bearer token get \`401\` |"

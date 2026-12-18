@@ -49,17 +49,21 @@ Optional:
   --container-registry-url  <url>         CONTAINER_REGISTRY_URL
                                             (registry host for the image;
                                              default: ghcr.io, applied workflow-side)
-  --container-registry-username <user>    CONTAINER_REGISTRY_USERNAME
-                                            (private username + token registry; pass
-                                             together with --azure-registry-secret-id;
-                                             falls back to PROVISION_AZURE_REGISTRY_USERNAME)
-  --azure-registry-secret-id <id>         AZURE_REGISTRY_SECRET_ID
+  --azure-registry-username-secret-id <id>
+                                          AZURE_REGISTRY_USERNAME_SECRET_ID
                                             (resource ID of the Key Vault secret holding
-                                             the registry token, /subscriptions/<sub>/
+                                             the registry username, /subscriptions/<sub>/
                                              resourceGroups/<rg>/providers/
                                              Microsoft.KeyVault/vaults/<vault>/secrets/<name>;
-                                             falls back to PROVISION_AZURE_REGISTRY_SECRET_ID.
-                                             The token itself is stored in the vault out of
+                                             pass together with the password secret ID,
+                                             same vault; falls back to
+                                             PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID)
+  --azure-registry-password-secret-id <id>
+                                          AZURE_REGISTRY_PASSWORD_SECRET_ID
+                                            (resource ID of the Key Vault secret holding
+                                             the registry token; falls back to
+                                             PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID.
+                                             The values are stored in the vault out of
                                              band, never passed here)
   --ci-workflow-file        <name>        CI_WORKFLOW_FILE
                                             (default: ci.yml)
@@ -97,8 +101,8 @@ APP_TEMPLATE_REPO="${APP_TEMPLATE_REPO:-}"
 APP_TEMPLATE_REF="${APP_TEMPLATE_REF:-}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-}"
 CONTAINER_REGISTRY_URL="${CONTAINER_REGISTRY_URL:-}"
-CONTAINER_REGISTRY_USERNAME="${CONTAINER_REGISTRY_USERNAME:-}"
-AZURE_REGISTRY_SECRET_ID="${AZURE_REGISTRY_SECRET_ID:-}"
+AZURE_REGISTRY_USERNAME_SECRET_ID="${AZURE_REGISTRY_USERNAME_SECRET_ID:-}"
+AZURE_REGISTRY_PASSWORD_SECRET_ID="${AZURE_REGISTRY_PASSWORD_SECRET_ID:-}"
 CI_WORKFLOW_FILE="${CI_WORKFLOW_FILE:-}"
 PLATFORM_REPO="${PLATFORM_REPO:-}"
 
@@ -116,8 +120,8 @@ while [[ $# -gt 0 ]]; do
     --app-template-ref)       APP_TEMPLATE_REF="$2";       shift 2 ;;
     --container-image)        CONTAINER_IMAGE="$2";        shift 2 ;;
     --container-registry-url) CONTAINER_REGISTRY_URL="$2"; shift 2 ;;
-    --container-registry-username) CONTAINER_REGISTRY_USERNAME="$2"; shift 2 ;;
-    --azure-registry-secret-id)    AZURE_REGISTRY_SECRET_ID="$2";    shift 2 ;;
+    --azure-registry-username-secret-id) AZURE_REGISTRY_USERNAME_SECRET_ID="$2"; shift 2 ;;
+    --azure-registry-password-secret-id) AZURE_REGISTRY_PASSWORD_SECRET_ID="$2"; shift 2 ;;
     --ci-workflow-file)       CI_WORKFLOW_FILE="$2";       shift 2 ;;
     --repo)                   PLATFORM_REPO="$2";          shift 2 ;;
     -h|--help)                usage; exit 0 ;;
@@ -171,8 +175,8 @@ PAYLOAD=$(jq -nc \
   --arg app_ref    "$APP_TEMPLATE_REF" \
   --arg image      "$CONTAINER_IMAGE" \
   --arg reg        "$CONTAINER_REGISTRY_URL" \
-  --arg reg_user   "$CONTAINER_REGISTRY_USERNAME" \
-  --arg reg_secret "$AZURE_REGISTRY_SECRET_ID" \
+  --arg reg_user   "$AZURE_REGISTRY_USERNAME_SECRET_ID" \
+  --arg reg_pass   "$AZURE_REGISTRY_PASSWORD_SECRET_ID" \
   --arg ci         "$CI_WORKFLOW_FILE" \
   '{
     event_type:     "azure-provision-infrastructure",
@@ -190,8 +194,8 @@ PAYLOAD=$(jq -nc \
     + (if $app_tmpl  != "" then {app_template_repo:      $app_tmpl}  else {} end)
     + (if $app_ref   != "" then {app_template_ref:       $app_ref}   else {} end)
     + (if $reg       != "" then {container_registry_url: $reg}       else {} end)
-    + (if $reg_user  != "" then {container_registry_username: $reg_user} else {} end)
-    + (if $reg_secret != "" then {azure_registry_secret_id: $reg_secret} else {} end)
+    + (if $reg_user  != "" then {azure_registry_username_secret_id: $reg_user} else {} end)
+    + (if $reg_pass  != "" then {azure_registry_password_secret_id: $reg_pass} else {} end)
     + (if $ci        != "" then {ci_workflow_file:       $ci}        else {} end))
   }')
 

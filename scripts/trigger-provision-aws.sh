@@ -40,9 +40,6 @@ Optional:
                                             default; a flag always overrides it)
   --aws-role-arn            <arn>        AWS_ROLE_ARN
                                            (falls back to PROVISION_AWS_ROLE_ARN)
-  --aws-registry-secret-arn <arn>        AWS_REGISTRY_SECRET_ARN
-                                           (falls back to PROVISION_AWS_REGISTRY_SECRET_ARN;
-                                            required for private GHCR registries)
   --app-template-repo       <owner/name> APP_TEMPLATE_REPO
                                            (default: empty — provisions
                                             infrastructure only, no app repo)
@@ -54,6 +51,9 @@ Optional:
   --container-registry-url  <host>       CONTAINER_REGISTRY_URL
                                            (registry host prepended to the image;
                                             default: ghcr.io, applied workflow-side)
+  --aws-registry-secret-arn <arn>        AWS_REGISTRY_SECRET_ARN
+                                           (falls back to PROVISION_AWS_REGISTRY_SECRET_ARN;
+                                            required for private GHCR registries)
   --ci-workflow-file        <name>       CI_WORKFLOW_FILE
                                            (default: ci.yml)
   --repo                    <owner/name> PLATFORM_REPO
@@ -81,7 +81,6 @@ APP_NAME="${APP_NAME:-}"
 ENVIRONMENT="${ENVIRONMENT:-}"
 AWS_REGION="${AWS_REGION:-}"
 AWS_ROLE_ARN="${AWS_ROLE_ARN:-}"
-AWS_REGISTRY_SECRET_ARN="${AWS_REGISTRY_SECRET_ARN:-}"
 MAIN_DOMAIN="${MAIN_DOMAIN:-}"
 INFRA_TEMPLATE_REPO="${INFRA_TEMPLATE_REPO:-}"
 INFRA_TEMPLATE_REF="${INFRA_TEMPLATE_REF:-}"
@@ -89,6 +88,7 @@ APP_TEMPLATE_REPO="${APP_TEMPLATE_REPO:-}"
 APP_TEMPLATE_REF="${APP_TEMPLATE_REF:-}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-}"
 CONTAINER_REGISTRY_URL="${CONTAINER_REGISTRY_URL:-}"
+AWS_REGISTRY_SECRET_ARN="${AWS_REGISTRY_SECRET_ARN:-}"
 CI_WORKFLOW_FILE="${CI_WORKFLOW_FILE:-}"
 PLATFORM_REPO="${PLATFORM_REPO:-}"
 
@@ -98,7 +98,6 @@ while [[ $# -gt 0 ]]; do
     --environment)             ENVIRONMENT="$2";             shift 2 ;;
     --aws-region)              AWS_REGION="$2";              shift 2 ;;
     --aws-role-arn)            AWS_ROLE_ARN="$2";            shift 2 ;;
-    --aws-registry-secret-arn) AWS_REGISTRY_SECRET_ARN="$2"; shift 2 ;;
     --main-domain)             MAIN_DOMAIN="$2";             shift 2 ;;
     --infra-template-repo)     INFRA_TEMPLATE_REPO="$2";     shift 2 ;;
     --infra-template-ref)      INFRA_TEMPLATE_REF="$2";      shift 2 ;;
@@ -106,6 +105,7 @@ while [[ $# -gt 0 ]]; do
     --app-template-ref)        APP_TEMPLATE_REF="$2";        shift 2 ;;
     --container-image)         CONTAINER_IMAGE="$2";         shift 2 ;;
     --container-registry-url)  CONTAINER_REGISTRY_URL="$2";  shift 2 ;;
+    --aws-registry-secret-arn) AWS_REGISTRY_SECRET_ARN="$2"; shift 2 ;;
     --ci-workflow-file)        CI_WORKFLOW_FILE="$2";        shift 2 ;;
     --repo)                    PLATFORM_REPO="$2";           shift 2 ;;
     -h|--help)                 usage; exit 0 ;;
@@ -173,7 +173,6 @@ PAYLOAD=$(jq -nc \
   --arg env         "$ENVIRONMENT" \
   --arg region      "$AWS_REGION" \
   --arg role        "$AWS_ROLE_ARN" \
-  --arg reg_secret  "$AWS_REGISTRY_SECRET_ARN" \
   --arg domain      "$MAIN_DOMAIN" \
   --arg infra_tmpl  "$INFRA_TEMPLATE_REPO" \
   --arg infra_ref   "$INFRA_TEMPLATE_REF" \
@@ -181,6 +180,7 @@ PAYLOAD=$(jq -nc \
   --arg app_ref     "$APP_TEMPLATE_REF" \
   --arg image       "$CONTAINER_IMAGE" \
   --arg registry    "$CONTAINER_REGISTRY_URL" \
+  --arg reg_secret  "$AWS_REGISTRY_SECRET_ARN" \
   --arg ci          "$CI_WORKFLOW_FILE" \
   '{
     event_type:     "aws-provision-infrastructure",
@@ -193,11 +193,11 @@ PAYLOAD=$(jq -nc \
     }
     + (if $region     != "" then {aws_region:              $region}     else {} end)
     + (if $role       != "" then {aws_role_arn:            $role}       else {} end)
-    + (if $reg_secret != "" then {aws_registry_secret_arn: $reg_secret} else {} end)
     + (if $infra_ref  != "" then {infra_template_ref:      $infra_ref}  else {} end)
     + (if $app_tmpl   != "" then {app_template_repo:       $app_tmpl}   else {} end)
     + (if $app_ref    != "" then {app_template_ref:        $app_ref}    else {} end)
     + (if $registry   != "" then {container_registry_url:  $registry}   else {} end)
+    + (if $reg_secret != "" then {aws_registry_secret_arn: $reg_secret} else {} end)
     + (if $ci         != "" then {ci_workflow_file:        $ci}         else {} end))
   }')
 

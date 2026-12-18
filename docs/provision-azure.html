@@ -229,7 +229,8 @@
           <input type="checkbox" id="override_cloud_params" style="width:auto; margin:0;" />
           Override the organization's target-cloud defaults
         </label>
-        <span class="hint">The workflow reads the target-cloud parameters from the
+        <span class="hint">The workflow reads the target-cloud parameters and the
+          registry pull credentials from the
           <code>PROVISION_AZURE_*</code> repository variables set by the platform
           operators. Tick to pass explicit values for this run — a value entered
           here always overrides the variable; a field left empty keeps falling
@@ -272,6 +273,24 @@
                  pattern="^[a-z][a-z0-9]+$" />
           <span class="hint">Region for all resources and the state storage account. Empty ⇒ <code>PROVISION_AZURE_REGION</code>.</span>
           <div class="field-error" data-for="azure_region">Lowercase letters and digits, e.g. <code>westeurope</code>.</div>
+        </div>
+
+        <div>
+          <label for="azure_registry_username_secret_id">Registry username secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
+          <input type="text" id="azure_registry_username_secret_id" name="azure_registry_username_secret_id"
+                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
+                 pattern="^/.+$" />
+          <span class="hint">For private username + token registries (private GHCR, Docker Hub): resource ID of the Key Vault secret holding the registry username, together with the token secret ID, in the same vault. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID</code>, or public images and ACR. Ignored on reconcile runs.</span>
+          <div class="field-error" data-for="azure_registry_username_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
+        </div>
+
+        <div>
+          <label for="azure_registry_password_secret_id">Registry token secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
+          <input type="text" id="azure_registry_password_secret_id" name="azure_registry_password_secret_id"
+                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
+                 pattern="^/.+$" />
+          <span class="hint">Resource ID of the Key Vault secret holding the registry token. Credentials go into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID</code>. Ignored on reconcile runs.</span>
+          <div class="field-error" data-for="azure_registry_password_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
         </div>
 
       </div>
@@ -323,22 +342,6 @@
           <input type="text" id="container_registry_url" name="container_registry_url"
                  placeholder="ghcr.io" />
           <span class="hint">Registry host for the image; defaults to ghcr.io when empty. Ignored on reconcile runs.</span>
-        </div>
-
-        <div>
-          <label for="container_registry_username">Registry username <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="container_registry_username" name="container_registry_username"
-                 placeholder="registry-user" />
-          <span class="hint">For private username + token registries (private GHCR, Docker Hub), together with the secret ID. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME</code>, or public images and ACR. Ignored on reconcile runs.</span>
-        </div>
-
-        <div>
-          <label for="azure_registry_secret_id">Registry token secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_registry_secret_id" name="azure_registry_secret_id"
-                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
-                 pattern="^/.+$" />
-          <span class="hint">Resource ID of the Key Vault secret holding the registry token. The token goes into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_SECRET_ID</code>. Ignored on reconcile runs.</span>
-          <div class="field-error" data-for="azure_registry_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
         </div>
 
         <div>
@@ -452,12 +455,12 @@
     // while an empty string would defeat that fallback.
     if (document.getElementById('override_cloud_params').checked) {
       ['azure_tenant_id', 'azure_subscription_id', 'azure_client_id',
-       'azure_region'].forEach(id => {
+       'azure_region', 'azure_registry_username_secret_id',
+       'azure_registry_password_secret_id'].forEach(id => {
         if (v(id)) payload.client_payload[id] = v(id);
       });
     }
     ['infra_template_ref', 'app_template_repo', 'app_template_ref',
-     'container_registry_username', 'azure_registry_secret_id',
      'ci_workflow_file'].forEach(id => {
       if (v(id)) payload.client_payload[id] = v(id);
     });
