@@ -412,18 +412,26 @@ denied response from the registry. The image is in a private username + token
 registry (for example a GHCR package of a private repository) and App Service
 could not authenticate the pull. Check, in order:
 
-1. Both `container_registry_username` and `azure_registry_secret_id` reached
-   the run that **created** the app — inputs, `client_payload` keys, or the
-   `PROVISION_AZURE_REGISTRY_USERNAME` / `PROVISION_AZURE_REGISTRY_SECRET_ID`
-   repository variables. Reconcile runs do not change the registry settings
-   of an existing app.
-2. The secret holds the bare token, and the token has `read:packages` and can
-   read *that* package (the token owner must have access to the application
-   repository or its package).
+1. Both `azure_registry_username_secret_id` and
+   `azure_registry_password_secret_id` reached the run that **created** the
+   app — inputs, `client_payload` keys, or the
+   `PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID` /
+   `PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID` repository variables.
+   Reconcile runs do not change the registry settings of an existing app.
+2. The token secret holds the bare token, and the token has `read:packages`
+   and can read *that* package (the token owner must have access to the
+   application repository or its package).
 3. The vault uses access policies, is in the workloads' subscription, and
    lists the app's managed identity with `Get` on secrets
    (`az keyvault show --name <vault> --query properties.accessPolicies`); the
-   secret name in the resource ID matches the stored secret.
+   secret names in the resource IDs match the stored secrets.
+4. Both references resolve: `az rest --method get --url
+   "https://management.azure.com/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Web/sites/<app>/config/configreferences/appsettings?api-version=2023-12-01"`
+   lists `DOCKER_REGISTRY_SERVER_USERNAME` and
+   `DOCKER_REGISTRY_SERVER_PASSWORD` with status `Resolved`; any other
+   status names the problem (missing secret, no access). Right after a
+   settings change a reference can take a minute to resolve: restart the app
+   once before digging further.
 
 A 404 from the registry is a different problem: the image or tag does not
 exist. Preflight catches that for public images only; a private image cannot

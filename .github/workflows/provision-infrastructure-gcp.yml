@@ -34,10 +34,6 @@ on:
         description: "Email of the service account impersonated via Workload Identity Federation (optional — falls back to the PROVISION_GCP_SERVICE_ACCOUNT repository variable)"
         type: string
         required: false
-      gcp_registry_secret_id:
-        description: "Secret Manager secret with the container registry pull token, required for GHCR private registries (optional — falls back to the PROVISION_GCP_REGISTRY_SECRET_ID repository variable; empty for public images)"
-        type: string
-        required: false
       main_domain:
         description: "Root domain with a public Cloud DNS zone in the project (e.g. example.com); passed to the template, which may serve the application under it — leave empty if not needed"
         type: string
@@ -71,6 +67,10 @@ on:
         type: string
         required: false
         default: ""
+      gcp_registry_secret_id:
+        description: "Secret Manager secret with the container registry pull token, required for GHCR private registries (optional — falls back to the PROVISION_GCP_REGISTRY_SECRET_ID repository variable; empty for public images)"
+        type: string
+        required: false
       ci_workflow_file:
         description: "Filename of the CI workflow inside the application repo (e.g. ci.yml)"
         type: string
@@ -120,7 +120,6 @@ jobs:
       gcp_region:                     ${{ steps.params.outputs.gcp_region }}
       gcp_workload_identity_provider: ${{ steps.params.outputs.gcp_workload_identity_provider }}
       gcp_service_account:            ${{ steps.params.outputs.gcp_service_account }}
-      gcp_registry_secret_id:         ${{ steps.params.outputs.gcp_registry_secret_id }}
       main_domain:                    ${{ steps.params.outputs.main_domain }}
       infra_template_repo:            ${{ steps.params.outputs.infra_template_repo }}
       app_template_repo:              ${{ steps.params.outputs.app_template_repo }}
@@ -129,6 +128,7 @@ jobs:
       with_app_repo:                  ${{ steps.params.outputs.with_app_repo }}
       container_image:                ${{ steps.params.outputs.container_image }}
       container_registry_url:         ${{ steps.params.outputs.container_registry_url }}
+      gcp_registry_secret_id:         ${{ steps.params.outputs.gcp_registry_secret_id }}
       container_image_full:           ${{ steps.params.outputs.container_image_full }}
       ci_workflow_file:               ${{ steps.params.outputs.ci_workflow_file }}
       tfstate_bucket:                 ${{ steps.tfstate_names.outputs.bucket }}
@@ -146,7 +146,6 @@ jobs:
           WD_REGION:             ${{ github.event.inputs.gcp_region }}
           WD_WIF_PROVIDER:       ${{ github.event.inputs.gcp_workload_identity_provider }}
           WD_SERVICE_ACCOUNT:    ${{ github.event.inputs.gcp_service_account }}
-          WD_REGISTRY_SECRET:    ${{ github.event.inputs.gcp_registry_secret_id }}
           WD_MAIN_DOMAIN:        ${{ github.event.inputs.main_domain }}
           WD_INFRA_TEMPLATE:     ${{ github.event.inputs.infra_template_repo }}
           WD_INFRA_TEMPLATE_REF: ${{ github.event.inputs.infra_template_ref }}
@@ -154,6 +153,7 @@ jobs:
           WD_APP_TEMPLATE_REF:   ${{ github.event.inputs.app_template_ref }}
           WD_IMAGE:              ${{ github.event.inputs.container_image }}
           WD_REGISTRY:           ${{ github.event.inputs.container_registry_url }}
+          WD_REGISTRY_SECRET:    ${{ github.event.inputs.gcp_registry_secret_id }}
           WD_CI_FILE:            ${{ github.event.inputs.ci_workflow_file }}
           # repository_dispatch values (client_payload)
           RD_APP:                ${{ github.event.client_payload.app_name }}
@@ -162,7 +162,6 @@ jobs:
           RD_REGION:             ${{ github.event.client_payload.gcp_region }}
           RD_WIF_PROVIDER:       ${{ github.event.client_payload.gcp_workload_identity_provider }}
           RD_SERVICE_ACCOUNT:    ${{ github.event.client_payload.gcp_service_account }}
-          RD_REGISTRY_SECRET:    ${{ github.event.client_payload.gcp_registry_secret_id }}
           RD_MAIN_DOMAIN:        ${{ github.event.client_payload.main_domain }}
           RD_INFRA_TEMPLATE:     ${{ github.event.client_payload.infra_template_repo }}
           RD_INFRA_TEMPLATE_REF: ${{ github.event.client_payload.infra_template_ref }}
@@ -170,6 +169,7 @@ jobs:
           RD_APP_TEMPLATE_REF:   ${{ github.event.client_payload.app_template_ref }}
           RD_IMAGE:              ${{ github.event.client_payload.container_image }}
           RD_REGISTRY:           ${{ github.event.client_payload.container_registry_url }}
+          RD_REGISTRY_SECRET:    ${{ github.event.client_payload.gcp_registry_secret_id }}
           RD_CI_FILE:            ${{ github.event.client_payload.ci_workflow_file }}
           # Organization defaults for the target-cloud parameters (Actions
           # repository variables). Inputs always override them.
@@ -189,7 +189,6 @@ jobs:
           GCP_WIF_PROVIDER="${WD_WIF_PROVIDER:-${RD_WIF_PROVIDER:-$VAR_WIF_PROVIDER}}"
           GCP_SERVICE_ACCOUNT="${WD_SERVICE_ACCOUNT:-${RD_SERVICE_ACCOUNT:-$VAR_SERVICE_ACCOUNT}}"
           # Optional: only private registries need it.
-          GCP_REGISTRY_SECRET_ID="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
           MAIN_DOMAIN="${WD_MAIN_DOMAIN:-$RD_MAIN_DOMAIN}"
           INFRA_TEMPLATE_REPO="${WD_INFRA_TEMPLATE:-$RD_INFRA_TEMPLATE}"
           INFRA_TEMPLATE_REF="${WD_INFRA_TEMPLATE_REF:-$RD_INFRA_TEMPLATE_REF}"
@@ -197,6 +196,7 @@ jobs:
           APP_TEMPLATE_REF="${WD_APP_TEMPLATE_REF:-$RD_APP_TEMPLATE_REF}"
           CONTAINER_IMAGE="${WD_IMAGE:-$RD_IMAGE}"
           CONTAINER_REGISTRY_URL="${WD_REGISTRY:-${RD_REGISTRY:-ghcr.io}}"
+          GCP_REGISTRY_SECRET_ID="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
           CI_WORKFLOW_FILE="${WD_CI_FILE:-${RD_CI_FILE:-ci.yml}}"
 
           MISSING=()
@@ -293,7 +293,6 @@ jobs:
             echo "gcp_region=$GCP_REGION"
             echo "gcp_workload_identity_provider=$GCP_WIF_PROVIDER"
             echo "gcp_service_account=$GCP_SERVICE_ACCOUNT"
-            echo "gcp_registry_secret_id=$GCP_REGISTRY_SECRET_ID"
             echo "main_domain=$MAIN_DOMAIN"
             echo "infra_template_repo=$INFRA_TEMPLATE_REPO"
             echo "infra_template_ref=$INFRA_TEMPLATE_REF"
@@ -302,6 +301,7 @@ jobs:
             echo "with_app_repo=$WITH_APP_REPO"
             echo "container_image=$CONTAINER_IMAGE"
             echo "container_registry_url=$CONTAINER_REGISTRY_URL"
+            echo "gcp_registry_secret_id=$GCP_REGISTRY_SECRET_ID"
             echo "container_image_full=$CONTAINER_IMAGE_FULL"
             echo "ci_workflow_file=$CI_WORKFLOW_FILE"
             echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"

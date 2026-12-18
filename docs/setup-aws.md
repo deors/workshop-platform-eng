@@ -347,7 +347,6 @@ Resources → Run workflow**, and provide:
 | `environment` | yes | `dev` — promotion order is enforced: `staging` can only be requested once `dev` is provisioned, `prod` once `dev` and `staging` both are ready (requesting `all`, or reconciling an environment that already exists, always passes) |
 | `aws_region` | no* | `eu-west-1` — region for the tfstate bucket and every provisioned resource; falls back to the `PROVISION_AWS_REGION` repository variable. There is deliberately no built-in default: an implicit region silently deploys to the wrong place |
 | `aws_role_arn` | no* | the role ARN captured in step 2 — falls back to `PROVISION_AWS_ROLE_ARN` |
-| `aws_registry_secret_arn` | no* | the registry credentials secret ARN from step 3 — required for GHCR private registries, empty for public images or ECR; falls back to `PROVISION_AWS_REGISTRY_SECRET_ARN` |
 | `main_domain` | yes | the root domain of your Route 53 public hosted zone (e.g. `example.com`) — drives the ACM certificate and DNS records for `<app>.<env>.<domain>` |
 | `infra_template_repo` | yes | the `<owner>/<name>` of the infrastructure template repo |
 | `infra_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the infra template |
@@ -355,6 +354,7 @@ Resources → Run workflow**, and provide:
 | `app_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the app template |
 | `container_image` | yes | image reference **without** the registry host, e.g. `deors/template-helloworld-express:sha-af53b68`. The archetype fixes the container contract — port 8080, health endpoint `/health`; the image must follow it |
 | `container_registry_url` | no | _(leave empty — defaults to `ghcr.io`)_ registry host prepended to `container_image` |
+| `aws_registry_secret_arn` | no* | the registry credentials secret ARN from step 3 — required for GHCR private registries, empty for public images or ECR; falls back to `PROVISION_AWS_REGISTRY_SECRET_ARN` |
 | `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ the workflow must accept `workflow_dispatch` |
 
 > **Reconcile caveat.** `container_image` only matters on the first apply —
