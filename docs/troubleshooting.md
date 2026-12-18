@@ -140,6 +140,12 @@ there. When the apps under sweep were provisioned with one, set
 `DRIFT_AZURE_MAIN_DOMAIN` (or the `main_domain` input) to the same value, or
 their custom hostname resources go unchecked.
 
+A due certificate renewal of the Azure custom hostname is not drift and never
+appears in the sweep: the refresh-only plan compares the state with Azure, and
+the renewal is a change of configuration that only a full plan shows. A
+provisioning or reconcile run renews it; `verify` fails once 14 days or less
+are left.
+
 ### Environments exist but OIDC still fails
 
 Check the environment **name** matches exactly — the OIDC subject is

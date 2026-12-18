@@ -547,9 +547,15 @@ drift sweep (`DRIFT_AZURE_MAIN_DOMAIN` for scheduled runs, see step 5). Pass
 subscription share that name; otherwise the zone is looked up by name.
 
 The certificate is renewed by re-applying: any provisioning or reconcile run
-in the last third of the certificate's lifetime renews it without downtime,
-and `verify` fails when the bound certificate has 14 days or less left.
-Nothing renews without a run.
+in the last third of the certificate's lifetime renews it without downtime.
+Nothing renews without a run, and nothing schedules one: re-run the
+provisioning workflow for each environment more often than a third of the
+certificate's lifetime (every 30 days for today's 90-day certificates). The
+scheduled drift sweep does **not** report a due renewal. It runs a
+refresh-only plan, which compares the state with what exists in Azure, while
+a renewal only shows up in a full plan against the configuration. The signal
+that a renewal is overdue is `verify`, which fails when the bound
+certificate has 14 days or less left.
 
 ## Step 4 — Trigger the first run
 
