@@ -47,6 +47,9 @@ Azure access:
   **Microsoft.Insights** providers. They're registered by default in most
   subscriptions; if you hit `MissingSubscriptionRegistration` later, run
   `az provider register --namespace <namespace>`.
+- Optional: a **public Azure DNS zone** for your own domain, only if the apps
+  should be served on `<app_name>.<environment>.<domain>`. See *Custom
+  hostname on your own domain* in step 3.
 
 ---
 
@@ -512,6 +515,42 @@ inputs*. Like
 `container_registry_url`, they take effect only when the app is created —
 reconcile runs do not change the registry settings of an existing app.
 
+### Custom hostname on your own domain (optional)
+
+Skip this to serve every environment on its default
+`app-<app>-<env>.azurewebsites.net` hostname. With `main_domain` set, each
+environment is also served at `<app_name>.<environment>.<main_domain>` over
+HTTPS, with a Let's Encrypt certificate kept in the environment's Key Vault.
+Dev gets a public CNAME; staging and prod resolve the name only inside the
+VNet, to the private endpoint. The run report and the app's tracking issue
+then show that hostname as the application URL.
+
+What has to exist beforehand:
+
+1. **A public Azure DNS zone** named after the domain (e.g. `example.com`), in
+   the platform subscription, in any resource group. Delegate it from your
+   registrar by setting the domain's NS records to the zone's name servers
+   (`az network dns zone show -g <rg> -n <domain> --query nameServers`). The
+   certificate is issued with a DNS-01 challenge in this zone, so issuance
+   fails until the delegation resolves publicly.
+2. **CAA records**, if the domain has any, must allow `letsencrypt.org`.
+
+No new roles or Graph permissions are needed: the SP's subscription-scope
+`Contributor` already covers writing records in the public zone and creating
+the VNet-private zones.
+
+Pass `main_domain` on every run for that application: provisioning and
+reconcile, the delete workflows (they remove the app's records from the
+public zone, which lives outside the environment's resource group), and the
+drift sweep (`DRIFT_AZURE_MAIN_DOMAIN` for scheduled runs, see step 5). Pass
+`dns_zone_resource_group_name` too only when several zones in the
+subscription share that name; otherwise the zone is looked up by name.
+
+The certificate is renewed by re-applying: any provisioning or reconcile run
+in the last third of the certificate's lifetime renews it without downtime,
+and `verify` fails when the bound certificate has 14 days or less left.
+Nothing renews without a run.
+
 ## Step 4 — Trigger the first run
 
 In the GitHub UI: **Actions → Azure - Provision & Reconcile Application
@@ -525,6 +564,8 @@ Resources → Run workflow**, and provide:
 | `azure_subscription_id` | no* | the GUID captured in step 1 — falls back to `PROVISION_AZURE_SUBSCRIPTION_ID` |
 | `azure_client_id` | no* | the `appId` captured in step 1 — falls back to `PROVISION_AZURE_CLIENT_ID` |
 | `azure_region` | no* | `westeurope` — Azure region for the tfstate storage account and every provisioned resource; falls back to `PROVISION_AZURE_REGION`. There is deliberately no built-in default: an implicit region silently deploys to the wrong place |
+| `main_domain` | no | _(leave empty — default hostname only)_ root domain of a public Azure DNS zone, from *Custom hostname on your own domain* above; each environment is also served at `<app>.<env>.<domain>` |
+| `dns_zone_resource_group_name` | no | _(leave empty — the zone is looked up by name)_ resource group of that zone, when its name is ambiguous in the subscription |
 | `infra_template_repo` | yes | the `<owner>/<name>` of the infrastructure template repo |
 | `infra_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the infra template |
 | `app_template_repo` | no | the `<owner>/<name>` of the application template repo; **leave empty to skip the app-repo phase** (infra-only run) |
@@ -693,6 +734,7 @@ to drive the automated sweep:
 | `DRIFT_AZURE_SUBSCRIPTION_ID` | yes | Azure Subscription ID hosting the apps' resources and tfstate. |
 | `DRIFT_AZURE_CLIENT_ID` | yes | Client ID of the platform App Registration. |
 | `DRIFT_AZURE_REGION` | yes | Azure region of the resources under check (e.g. `westeurope`). Required by the infra template; a refresh-only plan will not run without it. |
+| `DRIFT_AZURE_MAIN_DOMAIN` | no | Root domain the apps were provisioned with, when they use a custom hostname. The template creates its custom hostname resources only when `main_domain` is set, so the sweep must use the provisioning value. One value applies to every app in the sweep. |
 
 Set them under **Settings → Secrets and variables → Actions → Variables**, or
 via the CLI:
@@ -704,6 +746,8 @@ gh variable set DRIFT_AZURE_TENANT_ID       -R <org>/<platform-repo> --body "<te
 gh variable set DRIFT_AZURE_SUBSCRIPTION_ID -R <org>/<platform-repo> --body "<subscription-guid>"
 gh variable set DRIFT_AZURE_CLIENT_ID       -R <org>/<platform-repo> --body "<client-guid>"
 gh variable set DRIFT_AZURE_REGION          -R <org>/<platform-repo> --body "westeurope"
+# Only for apps provisioned with main_domain
+gh variable set DRIFT_AZURE_MAIN_DOMAIN     -R <org>/<platform-repo> --body "example.com"
 ```
 
 The drift job authenticates with the **branch-scoped** federated credential

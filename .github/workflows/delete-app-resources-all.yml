@@ -34,6 +34,16 @@ on:
         description: "Azure region the application was provisioned in (optional — falls back to the PROVISION_AZURE_REGION repository variable)"
         type: string
         required: false
+      main_domain:
+        description: "Root domain the application was provisioned with (leave empty when it used the default hostname only)"
+        type: string
+        required: false
+        default: ""
+      dns_zone_resource_group_name:
+        description: "Resource group of the main_domain DNS zone (leave empty to look the zone up by name)"
+        type: string
+        required: false
+        default: ""
       confirmation_app_name:
         description: Repeat the exact application name to confirm destructive deletion
         type: string
@@ -172,6 +182,9 @@ jobs:
       azure_client_id:           ${{ needs.validate.outputs.azure_client_id }}
       azure_region:              ${{ needs.validate.outputs.azure_region }}
       wait_for_completion:       ${{ needs.validate.outputs.wait_for_completion }}
+      # Validated by each per-environment run.
+      main_domain:               ${{ github.event.inputs.main_domain }}
+      dns_zone_resource_group_name: ${{ github.event.inputs.dns_zone_resource_group_name }}
     secrets: inherit
 
   # ────────────────────────────────────────────────────────────────────────────
