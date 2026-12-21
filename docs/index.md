@@ -236,6 +236,7 @@ operator                ┌─────────────────�
 │   ├── tag-app-resources-aws.sh             # Same, via the Resource Groups Tagging API
 │   ├── trigger-provision-azure.sh           # CLI wrapper around repository_dispatch
 │   ├── trigger-provision-aws.sh             # Same, for the AWS workflow
+│   ├── watch-first-ci.sh                    # Watch the first CI run of a new app repo, rerunning it once if the Actions policy had not applied yet (cloud-agnostic)
 │   └── watch-run.sh                         # Poll a remote workflow run + outputs (cloud-agnostic)
 ```
 

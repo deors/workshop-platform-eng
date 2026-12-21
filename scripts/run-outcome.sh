@@ -36,6 +36,8 @@
 #   IDENTITY_LABEL     name of the cloud identity stage, e.g. Federated credentials (app-comment)
 #   IDENTITY_RESULT    result of the cloud identity job                  (app-comment)
 #   CI_RUN_ID, CI_RUN_URL, CI_CONCLUSION  observed CI run, if any       (infra-comment, app-comment)
+#   CI_RETRIED         true when the observed CI run was rerun after the
+#                      allowed-actions policy rejected it at set-up      (app-comment, report)
 #   ACCESS_DIR         holds access-summary-<env>.md   (default: access) (app-comment, report)
 #
 # Requires: jq; gh when JOBS_FILE is unset.
@@ -395,7 +397,9 @@ app_comment() {
   echo "| Environment settings | \`${ENV_RESULT:-unknown}\` |"
   echo "| ${IDENTITY_LABEL:?} | \`${IDENTITY_RESULT:-unknown}\` |"
   if [[ "${REPO_EXISTED:-}" == "false" ]]; then
-    echo "| CI + dev deploy (app repo) | ${ci_cell}${CI_RUN_ID:+ (run #${CI_RUN_ID})} |"
+    local ci_note=""
+    if [[ "${CI_RETRIED:-}" == "true" ]]; then ci_note=" · rerun once by the platform"; fi
+    echo "| CI + dev deploy (app repo) | ${ci_cell}${CI_RUN_ID:+ (run #${CI_RUN_ID})}${ci_note} |"
   fi
   echo
   if [[ "$RESULT" == "success" ]]; then
@@ -434,6 +438,9 @@ report() {
   fi
   if [[ -n "${APP_ISSUE_URL:-}" ]];   then echo "| App repo issue   | ${APP_ISSUE_URL} |";   fi
   if [[ -n "${INFRA_ISSUE_URL:-}" ]]; then echo "| Infra repo issue | ${INFRA_ISSUE_URL} |"; fi
+  if [[ "${CI_RETRIED:-}" == "true" ]]; then
+    echo "| First CI run | rerun once: GitHub rejected the first attempt at set-up because the allowed-actions policy had not yet applied to the new repository |"
+  fi
   echo
   stage_table
   access_blocks

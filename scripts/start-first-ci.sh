@@ -13,6 +13,10 @@
 #   dispatched_at  UTC timestamp taken just before the dispatch, to find the
 #                  run when run_id is empty
 #
+# A run dispatched right after Actions is enabled can still be checked against
+# a stricter allowed-actions policy and fail at "Set up job";
+# watch-first-ci.sh reruns it once when that happens.
+#
 # Requires: gh.
 
 set -euo pipefail
@@ -21,9 +25,26 @@ set -euo pipefail
 OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 DISPATCH_ATTEMPTS="${DISPATCH_ATTEMPTS:-6}"
 DISPATCH_INTERVAL="${DISPATCH_INTERVAL:-5}"
+POLICY_ATTEMPTS="${POLICY_ATTEMPTS:-10}"
+POLICY_INTERVAL="${POLICY_INTERVAL:-3}"
+POLICY_SETTLE_SECONDS="${POLICY_SETTLE_SECONDS:-10}"
 
 gh api -X PUT "repos/${REPO_FULL}/actions/permissions" -F enabled=true --silent
 echo "Enabled Actions on ${REPO_FULL}"
+
+POLICY=""
+for attempt in $(seq 1 "${POLICY_ATTEMPTS}"); do
+  POLICY=$(gh api "repos/${REPO_FULL}/actions/permissions" \
+             --jq '"\(.enabled) \(.allowed_actions // "")"' 2>/dev/null || true)
+  [[ "${POLICY%% *}" == "true" ]] && break
+  if [[ "${attempt}" == "${POLICY_ATTEMPTS}" ]]; then
+    echo "::error::Actions on ${REPO_FULL} still reads as disabled after enabling it (last read: '${POLICY:-no answer}')"
+    exit 1
+  fi
+  sleep "${POLICY_INTERVAL}"
+done
+echo "Actions policy on ${REPO_FULL}: enabled, allowed actions '${POLICY#* }'; waiting ${POLICY_SETTLE_SECONDS}s for it to apply to new runs"
+sleep "${POLICY_SETTLE_SECONDS}"
 
 BRANCH=$(gh api "repos/${REPO_FULL}" --jq '.default_branch')
 DISPATCHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
