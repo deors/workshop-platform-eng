@@ -17,7 +17,7 @@ new cloud is added by dropping in new files, never by editing the shared ones.
 | URL (relative to the Pages root) | Source | Purpose |
 |----------------------------------|--------|---------|
 | `/` | `index.md` | Homepage — what the platform does, architecture, conventions, roadmap. |
-| `/provision.html` | `provision.html` | Provisioning entry point: explains the generic run, links to the per-cloud forms. |
+| `/provision.html` | `provision.html` | Provisioning entry point: archetype catalogue folded per cloud provider (available archetypes link to their form; roadmap ones are shown as placeholders), plus how a generic run works. |
 | `/provision-azure.html` | `provision-azure.html` | Self-service provisioning form for Azure App Service. |
 | `/provision-aws.html` | `provision-aws.html` | Self-service provisioning form for AWS ECS Fargate. |
 | `/setup-github/` | `setup-github.md` | One-time GitHub setup — identical for every cloud. Do this first. |
@@ -35,9 +35,11 @@ pages that don't declare one).
 ## The self-service provisioning forms
 
 [`provision.html`](provision.html) is the cloud-agnostic entry point. It
-describes the shape of a provisioning run — describe the app, dispatch the
-workflow, OpenTofu plans and applies, the archetype verifies itself — and
-hands off to a per-cloud form.
+presents the archetype catalogue, folded per cloud provider and searchable,
+where available archetypes hand off to their form and roadmap archetypes are
+shown as *Coming soon* placeholders. It also describes the shape of a
+provisioning run — describe the app, dispatch the workflow, OpenTofu plans and
+applies, the archetype verifies itself.
 
 Each per-cloud form (e.g., [`provision-azure.html`](provision-azure.html))
 is a single-file static page that lets operators fire that cloud's
@@ -45,7 +47,11 @@ is a single-file static page that lets operators fire that cloud's
 browser. Every form:
 
 - Explains what gets provisioned and what configuration is applied per
-  environment, for that cloud.
+  environment, for that cloud, in topics folded by default so the form is
+  one click away.
+- Comes pre-filled with the reference infrastructure template, the
+  hello-world application template and its published image, all owned by
+  the platform repo's owner (detected from the Pages URL).
 - Renders a form with one field per workflow input, with validation patterns
   (identifiers, `app_name` regex, `owner/name` for repos).
 - Builds and previews the equivalent `curl` command as the form is filled.
