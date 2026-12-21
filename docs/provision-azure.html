@@ -3,412 +3,616 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Platform Engineering — Self-Service Provisioning for Azure </title>
+  <title>Platform Engineering — Self-Service Provisioning for Azure</title>
   <style>
     :root {
-      --bg:        #f7f8fa;
+      --navy:      #001f45;
+      --navy-2:    #002d62;
+      --blue:      #004990;
+      --blue-2:    #0b5cad;
+      --blue-3:    #2f7fd0;
+      --sky:       #e8f0f9;
+      --sky-2:     #f3f7fc;
+      --bg:        #f4f7fb;
       --panel:     #ffffff;
-      --border:    #e1e4e8;
-      --text:      #24292f;
-      --muted:     #57606a;
-      --accent:    #0969da;
-      --accent-dk: #0550ae;
-      --success:   #1a7f37;
-      --danger:    #cf222e;
-      --code-bg:   #f6f8fa;
+      --line:      #d8e1ec;
+      --line-2:    #e9eef5;
+      --text:      #0f1f33;
+      --muted:     #56677d;
+      --ok:        #13795b;
+      --ok-bg:     #e3f5ee;
+      --danger:    #c42b1c;
+      --danger-bg: #fdecea;
+      --radius:    10px;
+      --shadow:    0 1px 2px rgba(0,31,69,.06), 0 4px 14px rgba(0,31,69,.06);
+      --mono:      ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      color: var(--text);
-      background: var(--bg);
-      line-height: 1.5;
-    }
-    header {
-      background: linear-gradient(135deg, #0969da 0%, #0550ae 100%);
-      color: white;
-      padding: 28px 0;
-    }
-    header .wrap { max-width: 900px; margin: 0 auto; padding: 0 24px; }
-    header h1 { margin: 0 0 6px; font-size: 28px; }
-    header p  { margin: 0; opacity: 0.92; }
-
-    main { max-width: 900px; margin: 24px auto 48px; padding: 0 24px; }
-
-    section {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 20px 24px;
-      margin-bottom: 20px;
-    }
-    section h2 { margin: 0 0 12px; font-size: 18px; }
-    section p:first-of-type { margin-top: 0; }
-    section ul { margin: 8px 0; padding-left: 22px; }
-    section li { margin: 4px 0; }
-
     /* An author `display` rule (e.g. .grid-2) overrides the UA default for
        the `hidden` attribute, so make hidden unconditionally win — the
        target-cloud override section relies on it. */
     [hidden] { display: none !important; }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px 20px;
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
-    @media (max-width: 680px) {
-      .grid-2 { grid-template-columns: 1fr; }
-    }
+    a { color: var(--blue-2); }
+    code { background: var(--sky); color: var(--navy-2); padding: 1px 6px; border-radius: 4px; font-size: 88%; font-family: var(--mono); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
 
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    /* ── Top bar ─────────────────────────────────────────────────────────── */
+    .topbar { background: var(--navy); color: #fff; border-bottom: 3px solid var(--blue-3); }
+    .topbar .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+    .brand { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; }
+    .brand svg { width: 30px; height: 30px; flex: none; }
+    .brand b { display: block; font-size: 15px; letter-spacing: .2px; }
+    .brand small { display: block; font-size: 11px; opacity: .7; letter-spacing: 1.2px; text-transform: uppercase; }
+    .topnav { display: flex; gap: 4px; margin-left: auto; }
+    .topnav a { color: rgba(255,255,255,.82); text-decoration: none; font-size: 14px; padding: 8px 12px; border-radius: 6px; }
+    .topnav a:hover { background: rgba(255,255,255,.1); color: #fff; }
+    .topnav a.active { color: #fff; background: rgba(255,255,255,.14); }
+    @media (max-width: 760px) { .topnav { display: none; } }
+
+    /* ── Archetype header ────────────────────────────────────────────────── */
+    .hero {
+      background:
+        radial-gradient(1000px 360px at 90% -30%, rgba(47,127,208,.35), transparent 60%),
+        linear-gradient(160deg, var(--navy-2) 0%, var(--blue) 100%);
+      color: #fff;
+      padding: 22px 0 30px;
+    }
+    .crumbs { font-size: 13px; opacity: .8; margin-bottom: 18px; }
+    .crumbs a { color: #fff; text-decoration: none; }
+    .crumbs a:hover { text-decoration: underline; }
+    .crumbs span { margin: 0 8px; opacity: .6; }
+    .hero-row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    .mono-tile {
+      width: 52px; height: 52px; border-radius: 11px; flex: none; display: grid; place-items: center;
+      font-weight: 800; font-size: 16px; color: var(--blue); background: #fff;
+    }
+    .hero h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.2px; }
+    .hero .svc { opacity: .85; font-size: 15px; margin-top: 2px; }
+    .hero-actions { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+    .pill-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
+    .pill.ok { background: #e3f5ee; color: var(--ok); border-color: transparent; font-weight: 700; }
+    .hbtn {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 600; font-size: 14px;
+      padding: 9px 16px; border-radius: 7px; background: #fff; color: var(--blue); border: 1px solid #fff;
+    }
+    .hbtn:hover { background: var(--sky); }
+    .hbtn.outline { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
+    .hbtn.outline:hover { background: rgba(255,255,255,.1); }
+
+    /* ── Layout ──────────────────────────────────────────────────────────── */
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; margin-top: 24px; padding-bottom: 56px; align-items: start; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } aside { order: -1; } }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }
+    .panel-head { padding: 18px 24px; border-bottom: 1px solid var(--line-2); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .panel-head h2 { margin: 0; font-size: 18px; color: var(--navy); }
+    .panel-head p { margin: 0; color: var(--muted); font-size: 13.5px; flex-basis: 100%; }
+    .panel-head .skip { margin-left: auto; font-size: 13px; font-weight: 600; text-decoration: none; }
+    .panel-head .skip:hover { text-decoration: underline; }
+
+    /* ── Folded archetype details ────────────────────────────────────────── */
+    details.fold { border-top: 1px solid var(--line-2); }
+    details.fold:first-of-type { border-top: none; }
+    details.fold > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px;
+      padding: 14px 24px; font-weight: 600; font-size: 14.5px; color: var(--navy);
+    }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary:hover { background: var(--sky-2); }
+    details.fold > summary small { font-weight: 400; color: var(--muted); font-size: 13px; }
+    details.fold > summary .chev { margin-left: auto; width: 18px; height: 18px; color: var(--muted); transition: transform .2s; flex: none; }
+    details.fold[open] > summary .chev { transform: rotate(180deg); }
+    .fold-ico { width: 30px; height: 30px; border-radius: 7px; background: var(--sky); color: var(--blue); display: grid; place-items: center; flex: none; }
+    .fold-ico svg { width: 16px; height: 16px; }
+    .fold-body { padding: 2px 24px 18px 66px; font-size: 14px; }
+    .fold-body p { margin: 0 0 10px; }
+    .fold-body ul { margin: 6px 0 10px; padding-left: 18px; }
+    .fold-body li { margin: 5px 0; }
+
+    /* ── Form ────────────────────────────────────────────────────────────── */
+    form { padding: 6px 24px 24px; }
+    fieldset { border: none; margin: 0; padding: 22px 0 8px; border-top: 1px solid var(--line-2); }
+    fieldset > :not(legend) { clear: both; }
+    fieldset:first-of-type { border-top: none; }
+    legend { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; color: var(--navy); padding: 0; margin-bottom: 4px; width: 100%; float: left; }
+    legend .n {
+      display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+      background: var(--blue); color: #fff; font-size: 12px; font-weight: 700; flex: none;
+    }
+    legend .tagline { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: var(--sky); color: var(--blue); }
+    .fs-help { margin: 0 0 14px 34px; color: var(--muted); font-size: 13px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+    @media (max-width: 680px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: var(--text); }
     label .req { color: var(--danger); margin-left: 2px; }
-    .hint { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; font-weight: 400; }
+    .opt { font-size: 11px; font-weight: 500; color: var(--muted); background: var(--sky-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 6px; margin-left: 6px; }
+    .hint { display: block; font-size: 12px; color: var(--muted); margin-top: 5px; font-weight: 400; line-height: 1.45; }
 
     input, select {
       width: 100%;
-      padding: 8px 10px;
+      padding: 9px 11px;
       font-size: 14px;
       font-family: inherit;
       color: var(--text);
-      background: white;
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 7px;
       outline: none;
+      transition: border-color .15s, box-shadow .15s;
     }
-    input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(9,105,218,.15); }
-    input.invalid { border-color: var(--danger); }
-    input[readonly], input[disabled] { background: var(--code-bg); color: var(--muted); }
+    input:hover, select:hover { border-color: #b9c7d8; }
+    input:focus, select:focus { border-color: var(--blue-2); box-shadow: 0 0 0 3px rgba(11,92,173,.15); }
+    input.invalid, select.invalid { border-color: var(--danger); }
+    input.invalid:focus { box-shadow: 0 0 0 3px rgba(196,43,28,.15); }
+    input[readonly], input[disabled] { background: var(--sky-2); color: var(--muted); }
+    input.mono { font-family: var(--mono); font-size: 13px; }
 
-    .field-error { color: var(--danger); font-size: 12px; margin-top: 4px; display: none; }
+    .field-error { color: var(--danger); font-size: 12px; margin-top: 5px; display: none; }
     .field-error.visible { display: block; }
+
+    .switch { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--sky-2); cursor: pointer; margin: 0; }
+    .switch input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--blue); flex: none; }
+    .switch b { display: block; font-size: 14px; color: var(--navy); }
+    .switch .hint { margin-top: 3px; }
+    #cloud-params { margin-top: 16px; padding: 18px; border: 1px dashed var(--line); border-radius: 8px; }
 
     button {
       font-family: inherit;
       font-size: 14px;
       font-weight: 600;
-      padding: 9px 18px;
-      border-radius: 6px;
+      padding: 10px 18px;
+      border-radius: 7px;
       border: 1px solid transparent;
       cursor: pointer;
       transition: background .15s, border-color .15s;
     }
-    button.primary { background: var(--accent); color: white; }
-    button.primary:hover:not(:disabled) { background: var(--accent-dk); }
-    button.primary:disabled { background: #94d3a2; cursor: not-allowed; opacity: .7; }
-    button.secondary { background: white; color: var(--text); border-color: var(--border); }
-    button.secondary:hover { background: var(--code-bg); }
+    button.primary { background: var(--blue); color: #fff; border-color: var(--blue); padding: 11px 22px; }
+    button.primary:hover:not(:disabled) { background: var(--navy-2); border-color: var(--navy-2); }
+    button.primary:disabled { background: #8aa6c6; border-color: #8aa6c6; cursor: not-allowed; }
+    button.secondary { background: #fff; color: var(--text); border-color: var(--line); }
+    button.secondary:hover { background: var(--sky-2); border-color: #b9c7d8; }
 
-    .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+    .actions { display: flex; gap: 10px; margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line-2); flex-wrap: wrap; align-items: center; }
+    .actions .fine { margin-left: auto; font-size: 12px; color: var(--muted); }
 
-    pre.curl, pre.payload {
-      background: var(--code-bg);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px 14px;
+    .result { margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 14px; display: none; }
+    .result.success { display: block; background: var(--ok-bg); border: 1px solid #b6e3d2; color: var(--ok); }
+    .result.error   { display: block; background: var(--danger-bg); border: 1px solid #f5c2bc; color: var(--danger); }
+    .result a       { color: inherit; font-weight: 600; word-break: break-all; }
+
+    /* ── curl preview ────────────────────────────────────────────────────── */
+    .code-wrap { padding: 0 24px 22px; }
+    pre.curl {
+      background: var(--navy); color: #dbe7f5;
+      border-radius: 8px;
+      padding: 16px 18px;
       font-size: 12.5px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--mono);
       overflow-x: auto;
-      margin: 8px 0 0;
+      margin: 0;
       white-space: pre;
     }
-    .copy-row { display: flex; justify-content: flex-end; }
-    .copy-btn { font-size: 12px; padding: 4px 10px; }
+    .copy-btn { font-size: 12px; padding: 5px 12px; margin-left: auto; }
+    details.dev > summary { list-style: none; cursor: pointer; }
+    details.dev > summary::-webkit-details-marker { display: none; }
+    details.dev:not([open]) .panel-head { border-bottom: none; }
+    details.dev .chev { width: 18px; height: 18px; color: var(--muted); transition: transform .2s; }
+    details.dev[open] .chev { transform: rotate(180deg); }
 
-    .result {
-      margin-top: 16px;
-      padding: 12px 14px;
-      border-radius: 6px;
-      font-size: 14px;
-      display: none;
-    }
-    .result.success { display: block; background: #dafbe1; border: 1px solid #aceebb; color: var(--success); }
-    .result.error   { display: block; background: #ffebe9; border: 1px solid #ffcecb; color: var(--danger); }
-    .result a       { color: inherit; font-weight: 600; }
+    /* ── Aside ───────────────────────────────────────────────────────────── */
+    aside { position: sticky; top: 20px; }
+    .summary { padding: 18px 20px; }
+    .summary h3 { margin: 0 0 12px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+    .summary dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: 13px; }
+    .summary dt { color: var(--muted); }
+    .summary dd { margin: 0; font-weight: 600; color: var(--navy); text-align: right; word-break: break-all; }
+    .summary dd.empty { color: #9aa9bb; font-weight: 400; font-style: italic; }
+    .summary hr { border: none; border-top: 1px solid var(--line-2); margin: 14px 0; }
+    .side-links { list-style: none; padding: 0; margin: 0; font-size: 13px; display: grid; gap: 8px; }
+    .side-links a { text-decoration: none; }
+    .side-links a:hover { text-decoration: underline; }
+    .lock { display: flex; gap: 10px; font-size: 12.5px; color: var(--muted); background: var(--sky-2); border-radius: 8px; padding: 12px; margin-top: 4px; }
+    .lock svg { width: 16px; height: 16px; flex: none; color: var(--blue); margin-top: 1px; }
 
-    code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 90%; }
-    a { color: var(--accent); }
+    footer { border-top: 1px solid var(--line); background: #fff; }
+    footer .wrap { display: flex; justify-content: space-between; gap: 16px; padding-top: 18px; padding-bottom: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+    footer a { color: var(--muted); }
   </style>
 </head>
 <body>
 
-<header>
-  <div class="wrap">
-    <h1>Self-Service Provisioning for Azure</h1>
-    <p>Trigger the Platform Engineering workflow to provision a new application or update an existing one.</p>
-  </div>
-</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#fff"/><path d="M16 6l9 5v10l-9 5-9-5V11z" fill="none" stroke="#004990" stroke-width="2.2" stroke-linejoin="round"/><path d="M16 16l9-5M16 16v10M16 16l-9-5" fill="none" stroke="#2f7fd0" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+</svg>
 
+<div class="topbar">
+  <div class="wrap">
+    <a class="brand" href="provision.html">
+      <svg><use href="#i-logo"/></svg>
+      <span><small>Platform Engineering</small><b>Self-Service Portal</b></span>
+    </a>
+    <nav class="topnav">
+      <a class="active" href="provision.html">Catalogue</a>
+      <a href=".">Documentation</a>
+      <a href="setup-azure/">Setup guide</a>
+      <a href="troubleshooting/">Troubleshooting</a>
+    </nav>
+  </div>
+</div>
+
+<section class="hero">
+  <div class="wrap">
+    <div class="crumbs"><a href="provision.html">Catalogue</a><span>›</span><a href="provision.html#catalogue">Microsoft Azure</a><span>›</span>Containerised web app</div>
+    <div class="hero-row">
+      <span class="mono-tile">Az</span>
+      <div>
+        <h1>Containerised web app</h1>
+        <div class="svc">Microsoft Azure · App Service (Linux, container)</div>
+      </div>
+      <div class="hero-actions">
+        <a class="hbtn" href="#request">Start request ↓</a>
+        <a class="hbtn outline" href="#details" id="open-details">Archetype details</a>
+      </div>
+    </div>
+    <div class="pill-row">
+      <span class="pill ok">Available</span>
+      <span class="pill">template-terraform-azure-webapp</span>
+      <span class="pill">dev · staging · prod</span>
+      <span class="pill">Entra ID sign-in</span>
+      <span class="pill">Checkov-clean</span>
+    </div>
+  </div>
+</section>
+
+<div class="wrap layout">
 <main>
 
-  <section>
-    <h2>What is this?</h2>
-    <p>
-      This form fires the <strong>Azure - Provision &amp; Reconcile Application Resources</strong> GitHub Actions
-      workflow on this repository via the <code>repository_dispatch</code> trigger. The workflow runs the full
-      pipeline: Terraform plan + apply against Azure, and — when an <strong>Application template repo</strong>
-      is provided — GitHub Environments + variables on the application repo, OIDC federated credentials on
-      the platform service principal, and (on first creation) observation of the application's CI workflow.
-    </p>
-    <p>
-      Leave <strong>Application template repo</strong> empty to run in <strong>infra-only mode</strong>:
-      only Azure resources are provisioned; no application repository is created or configured.
-      Useful for Landing Zones and foundational platform components.
-    </p>
-    <p>
-      Everything you fill below maps 1:1 to a workflow input. The page never persists your token; it stays in
-      your browser memory only for the lifetime of the page.
-    </p>
+  <!-- ── Archetype details (folded) ───────────────────────────────────── -->
+  <section class="panel" id="details">
+    <div class="panel-head">
+      <h2>Archetype details</h2>
+      <a class="skip" href="#request">Skip to the request form ↓</a>
+      <p>Optional reading — expand a topic to see what this archetype does and creates.</p>
+    </div>
+
+    <details class="fold">
+      <summary><span class="fold-ico"><svg><use href="#i-info"/></svg></span>
+        <span>What is this? <small>— the workflow behind this form, full and infra-only modes</small></span>
+        <svg class="chev"><use href="#i-chev"/></svg></summary>
+      <div class="fold-body">
+        <p>
+          This form fires the <strong>Azure - Provision &amp; Reconcile Application Resources</strong> GitHub Actions
+          workflow on this repository via the <code>repository_dispatch</code> trigger. The workflow runs the full
+          pipeline: Terraform plan + apply against Azure, and — when an <strong>Application template repo</strong>
+          is provided — GitHub Environments + variables on the application repo, OIDC federated credentials on
+          the platform service principal, and (on first creation) observation of the application's CI workflow.
+        </p>
+        <p>
+          Leave <strong>Application template repo</strong> empty to run in <strong>infra-only mode</strong>:
+          only Azure resources are provisioned; no application repository is created or configured.
+          Useful for Landing Zones and foundational platform components.
+        </p>
+        <p>
+          Everything you fill below maps 1:1 to a workflow input. The page never persists your token; it stays in
+          your browser memory only for the lifetime of the page.
+        </p>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary><span class="fold-ico"><svg><use href="#i-stack"/></svg></span>
+        <span>What gets provisioned <small>— resources created per environment</small></span>
+        <svg class="chev"><use href="#i-chev"/></svg></summary>
+      <div class="fold-body">
+        <p>Per environment requested, Terraform creates:</p>
+        <ul>
+          <li>Resource group <code>rg-&lt;app&gt;-&lt;env&gt;</code></li>
+          <li>Log Analytics workspace + Application Insights</li>
+          <li>VNet, two subnets (integration + private endpoint), two NSGs, private DNS zone &amp; link, VNet flow logs (90-day retention) + dedicated storage account</li>
+          <li>User-assigned managed identity</li>
+          <li>App Service Plan (P0v3 dev / P1v3 staging / P2v3 prod, zone-redundant in prod)</li>
+          <li>Linux Web App (container) with HTTPS-only, TLS 1.3, FTP disabled, end-to-end TLS encryption, health check on <code>/health</code></li>
+          <li>Microsoft Entra ID sign-in enforced on the Web App and its slot (App Service authentication): browsers are redirected to sign-in, API clients without a bearer token get 401</li>
+          <li>Two Entra app registrations per environment — <code>app-&lt;app&gt;-&lt;env&gt;</code> (the sign-in app; its enterprise application requires assignment, exposes the roles <code>User</code> and <code>E2E.Access</code>) and <code>app-&lt;app&gt;-&lt;env&gt;-e2e</code> (confidential client for non-interactive tests) — both owned by the provisioning identity; directory administrators assign users to the sign-in app</li>
+          <li>Key Vault <code>kv-&lt;app&gt;-&lt;env&gt;</code> holding <code>easyauth-client-secret</code>, <code>e2e-tenant-id</code>, <code>e2e-client-id</code>, <code>e2e-client-secret</code> and <code>e2e-scope</code>; the run's final summary and the app tracking issue show the application URL, the vault, the client IDs and the retrieval commands, never the values</li>
+          <li>Staging deployment slot (staging + prod environments)</li>
+          <li>Private endpoint for inbound traffic (public endpoint also open in dev only, for runner smoke tests)</li>
+          <li>Autoscale rules (1–3 staging, 3–10 prod)</li>
+          <li>Diagnostic settings on Web App and App Service Plan</li>
+          <li>With a root domain: the custom hostname <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> bound with a Let's Encrypt certificate kept in the environment's Key Vault, an <code>asuid</code> ownership TXT record in the public zone, a public CNAME in dev, and a VNet-private DNS record for the private endpoint in staging and prod; the run report shows this hostname as the application URL</li>
+        </ul>
+        <p>When an application template repo is provided: the app repo from the template, GitHub Environments + variables, the OIDC fed-cred per env, and a tracking issue summarising the run. This phase is skipped when no application template is given.</p>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary><span class="fold-ico"><svg><use href="#i-shield"/></svg></span>
+        <span>Configuration applied <small>— security, compliance, resilience, observability, state</small></span>
+        <svg class="chev"><use href="#i-chev"/></svg></summary>
+      <div class="fold-body">
+        <ul>
+          <li><strong>Security:</strong> HTTPS-only, TLS 1.3 minimum, FTP disabled, every request authenticated with Microsoft Entra ID (assignment required; unassigned users get <code>AADSTS50105</code>), public network access disabled for staging/prod, end-to-end encryption inside App Service, managed-identity auth for ACR pull.</li>
+          <li><strong>Compliance (Checkov):</strong> all <code>CKV_AZURE_*</code> checks pass; per-env strictness via <code>.checkov.yaml</code> (prod) and <code>.checkov.nonprod.yaml</code> (dev/staging).</li>
+          <li><strong>Resilience:</strong> prod is zone-redundant with a 3-instance worker baseline; staging + prod have deployment slots for zero-downtime swaps.</li>
+          <li><strong>Observability:</strong> diagnostic settings stream all categories to Log Analytics; Application Insights wired via app settings.</li>
+          <li><strong>State:</strong> Terraform state in an Azure Storage Account per app, AAD-only auth (no shared keys), OIDC for the backend.</li>
+        </ul>
+      </div>
+    </details>
   </section>
 
-  <section>
-    <h2>What gets provisioned</h2>
-    <p>Per environment requested, Terraform creates:</p>
-    <ul>
-      <li>Resource group <code>rg-&lt;app&gt;-&lt;env&gt;</code></li>
-      <li>Log Analytics workspace + Application Insights</li>
-      <li>VNet, two subnets (integration + private endpoint), two NSGs, private DNS zone &amp; link, VNet flow logs (90-day retention) + dedicated storage account</li>
-      <li>User-assigned managed identity</li>
-      <li>App Service Plan (P0v3 dev / P1v3 staging / P2v3 prod, zone-redundant in prod)</li>
-      <li>Linux Web App (container) with HTTPS-only, TLS 1.3, FTP disabled, end-to-end TLS encryption, health check on <code>/health</code></li>
-      <li>Microsoft Entra ID sign-in enforced on the Web App and its slot (App Service authentication): browsers are redirected to sign-in, API clients without a bearer token get 401</li>
-      <li>Two Entra app registrations per environment — <code>app-&lt;app&gt;-&lt;env&gt;</code> (the sign-in app; its enterprise application requires assignment, exposes the roles <code>User</code> and <code>E2E.Access</code>) and <code>app-&lt;app&gt;-&lt;env&gt;-e2e</code> (confidential client for non-interactive tests) — both owned by the provisioning identity; directory administrators assign users to the sign-in app</li>
-      <li>Key Vault <code>kv-&lt;app&gt;-&lt;env&gt;</code> holding <code>easyauth-client-secret</code>, <code>e2e-tenant-id</code>, <code>e2e-client-id</code>, <code>e2e-client-secret</code> and <code>e2e-scope</code>; the run's final summary and the app tracking issue show the application URL, the vault, the client IDs and the retrieval commands, never the values</li>
-      <li>Staging deployment slot (staging + prod environments)</li>
-      <li>Private endpoint for inbound traffic (public endpoint also open in dev only, for runner smoke tests)</li>
-      <li>Autoscale rules (1–3 staging, 3–10 prod)</li>
-      <li>Diagnostic settings on Web App and App Service Plan</li>
-      <li>With a root domain: the custom hostname <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> bound with a Let's Encrypt certificate kept in the environment's Key Vault, an <code>asuid</code> ownership TXT record in the public zone, a public CNAME in dev, and a VNet-private DNS record for the private endpoint in staging and prod; the run report shows this hostname as the application URL</li>
-    </ul>
-    <p>When an application template repo is provided: the app repo from the template, GitHub Environments + variables, the OIDC fed-cred per env, and a tracking issue summarising the run. This phase is skipped when no application template is given.</p>
-  </section>
-
-  <section>
-    <h2>Configuration applied</h2>
-    <ul>
-      <li><strong>Security:</strong> HTTPS-only, TLS 1.3 minimum, FTP disabled, every request authenticated with Microsoft Entra ID (assignment required; unassigned users get <code>AADSTS50105</code>), public network access disabled for staging/prod, end-to-end encryption inside App Service, managed-identity auth for ACR pull.</li>
-      <li><strong>Compliance (Checkov):</strong> all <code>CKV_AZURE_*</code> checks pass; per-env strictness via <code>.checkov.yaml</code> (prod) and <code>.checkov.nonprod.yaml</code> (dev/staging).</li>
-      <li><strong>Resilience:</strong> prod is zone-redundant with a 3-instance worker baseline; staging + prod have deployment slots for zero-downtime swaps.</li>
-      <li><strong>Observability:</strong> diagnostic settings stream all categories to Log Analytics; Application Insights wired via app settings.</li>
-      <li><strong>State:</strong> Terraform state in an Azure Storage Account per app, AAD-only auth (no shared keys), OIDC for the backend.</li>
-    </ul>
-  </section>
-
-  <section>
-    <h2>Request parameters</h2>
+  <!-- ── Request form ─────────────────────────────────────────────────── -->
+  <section class="panel" id="request">
+    <div class="panel-head">
+      <h2>Request parameters</h2>
+      <p>Reference templates and the hello-world image are pre-filled — name your application, add a token and dispatch.</p>
+    </div>
     <form id="provision-form" autocomplete="off">
 
-      <div class="grid-2">
-
-        <div>
-          <label for="app_name">Application name <span class="req">*</span></label>
-          <input type="text" id="app_name" name="app_name" required placeholder="test-webapp"
-                 pattern="^[a-z0-9][a-z0-9-]{1,20}[a-z0-9]$" />
-          <span class="hint">3–22 chars, lowercase + digits + hyphens, no leading/trailing hyphen.</span>
-          <div class="field-error" data-for="app_name">Must match <code>^[a-z0-9][a-z0-9-]{1,20}[a-z0-9]$</code>.</div>
+      <fieldset>
+        <legend><span class="n">1</span>Application</legend>
+        <p class="fs-help">Identify the application and the environment(s) this run targets.</p>
+        <div class="grid-2">
+          <div>
+            <label for="app_name">Application name <span class="req">*</span></label>
+            <input type="text" id="app_name" name="app_name" required placeholder="test-webapp"
+                   pattern="^[a-z0-9][a-z0-9-]{1,20}[a-z0-9]$" />
+            <span class="hint">3–22 chars, lowercase + digits + hyphens, no leading/trailing hyphen.</span>
+            <div class="field-error" data-for="app_name">Must match <code>^[a-z0-9][a-z0-9-]{1,20}[a-z0-9]$</code>.</div>
+          </div>
+          <div>
+            <label for="environment">Environment <span class="req">*</span></label>
+            <select id="environment" name="environment" required>
+              <option value="">— choose —</option>
+              <option value="dev" selected>dev</option>
+              <option value="staging">staging</option>
+              <option value="prod">prod</option>
+              <option value="all">all (dev + staging + prod)</option>
+            </select>
+            <span class="hint">Which environment(s) to provision/reconcile in this run.</span>
+            <div class="field-error" data-for="environment">Required.</div>
+          </div>
         </div>
+      </fieldset>
 
-        <div>
-          <label for="environment">Environment <span class="req">*</span></label>
-          <select id="environment" name="environment" required>
-            <option value="">— choose —</option>
-            <option value="dev">dev</option>
-            <option value="staging">staging</option>
-            <option value="prod">prod</option>
-            <option value="all">all (dev + staging + prod)</option>
-          </select>
-          <span class="hint">Which environment(s) to provision/reconcile in this run.</span>
-          <div class="field-error" data-for="environment">Required.</div>
+      <fieldset>
+        <legend><span class="n">2</span>Templates &amp; container image <span class="tagline">Pre-filled</span></legend>
+        <p class="fs-help">Defaults point at the reference infrastructure template, the hello-world application template and its published image.</p>
+        <div class="grid-2">
+          <div>
+            <label for="infra_template_repo">Infrastructure template repo <span class="req">*</span></label>
+            <input type="text" id="infra_template_repo" name="infra_template_repo" required class="mono"
+                   value="deors/template-terraform-azure-webapp"
+                   placeholder="owner/template-terraform-azure-webapp"
+                   pattern="^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" />
+            <span class="hint">Infrastructure archetype: Terraform modules + Checkov configs. <code>owner/name</code>.</span>
+            <div class="field-error" data-for="infra_template_repo">Format must be <code>owner/name</code>.</div>
+          </div>
+          <div>
+            <label for="infra_template_ref">Infrastructure template ref <span class="opt">optional</span></label>
+            <input type="text" id="infra_template_ref" name="infra_template_ref" class="mono" placeholder="main" />
+            <span class="hint">Tag, branch or commit SHA pinning the infra template. Default: its default branch.</span>
+          </div>
+          <div>
+            <label for="app_template_repo">Application template repo <span class="opt">optional</span></label>
+            <input type="text" id="app_template_repo" name="app_template_repo" class="mono"
+                   value="deors/template-helloworld-express"
+                   placeholder="owner/template-helloworld-express"
+                   pattern="^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?$" />
+            <span class="hint">Source for the new application repo. <code>owner/name</code>. Leave empty for infra-only provisioning.</span>
+            <div class="field-error" data-for="app_template_repo">Format must be <code>owner/name</code>.</div>
+          </div>
+          <div>
+            <label for="app_template_ref">Application template ref <span class="opt">optional</span></label>
+            <input type="text" id="app_template_ref" name="app_template_ref" class="mono" placeholder="main" />
+            <span class="hint">Tag, branch or commit SHA pinning the app template. Default: its default branch.</span>
+          </div>
+          <div>
+            <label for="container_image">Container image <span class="req">*</span></label>
+            <input type="text" id="container_image" name="container_image" required class="mono"
+                   value="deors/template-helloworld-express:latest"
+                   placeholder="owner/template-helloworld-express:sha-af53b68" />
+            <span class="hint">Image reference <em>without</em> the registry host. Ignored on reconcile runs. The archetype fixes the container contract — port 8080, health endpoint <code>/health</code>; the image must follow it. For production, pin an immutable tag or digest from an approved image set.</span>
+            <div class="field-error" data-for="container_image">Required.</div>
+          </div>
+          <div>
+            <label for="container_registry_url">Container registry URL <span class="opt">optional</span></label>
+            <input type="text" id="container_registry_url" name="container_registry_url" class="mono"
+                   value="ghcr.io" placeholder="ghcr.io" />
+            <span class="hint">Registry host for the image; defaults to ghcr.io when empty. Ignored on reconcile runs.</span>
+          </div>
+          <div>
+            <label for="ci_workflow_file">CI workflow file <span class="opt">optional</span></label>
+            <input type="text" id="ci_workflow_file" name="ci_workflow_file" class="mono" placeholder="ci.yml" />
+            <span class="hint">Filename inside the application repo; must accept <code>workflow_dispatch</code>. Default <code>ci.yml</code>.</span>
+          </div>
         </div>
+      </fieldset>
 
-        <div>
-          <label for="main_domain">Root domain <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="main_domain" name="main_domain"
-                 placeholder="example.com"
-                 pattern="^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$" />
-          <span class="hint">Existing public Azure DNS zone in the platform subscription. Each environment is also served at <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> with a Let's Encrypt certificate. Empty ⇒ default <code>*.azurewebsites.net</code> hostname only.</span>
-          <div class="field-error" data-for="main_domain">Must be a lowercase domain name, e.g. <code>example.com</code>.</div>
+      <fieldset>
+        <legend><span class="n">3</span>Custom hostname <span class="tagline">Optional</span></legend>
+        <p class="fs-help">Serve each environment on your own domain. Leave empty to use the default <code>*.azurewebsites.net</code> hostname.</p>
+        <div class="grid-2">
+          <div>
+            <label for="main_domain">Root domain <span class="opt">optional</span></label>
+            <input type="text" id="main_domain" name="main_domain"
+                   placeholder="example.com"
+                   pattern="^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$" />
+            <span class="hint">Existing public Azure DNS zone in the platform subscription. Each environment is also served at <code>&lt;app&gt;.&lt;env&gt;.&lt;domain&gt;</code> with a Let's Encrypt certificate. Empty ⇒ default <code>*.azurewebsites.net</code> hostname only.</span>
+            <div class="field-error" data-for="main_domain">Must be a lowercase domain name, e.g. <code>example.com</code>.</div>
+          </div>
+          <div>
+            <label for="dns_zone_resource_group_name">DNS zone resource group <span class="opt">optional</span></label>
+            <input type="text" id="dns_zone_resource_group_name" name="dns_zone_resource_group_name"
+                   placeholder="rg-dns" />
+            <span class="hint">Only needed when several zones in the subscription share the root domain's name; empty ⇒ the zone is looked up by name. Ignored without a root domain.</span>
+          </div>
         </div>
+      </fieldset>
 
-        <div>
-          <label for="dns_zone_resource_group_name">DNS zone resource group <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="dns_zone_resource_group_name" name="dns_zone_resource_group_name"
-                 placeholder="rg-dns" />
-          <span class="hint">Only needed when several zones in the subscription share the root domain's name; empty ⇒ the zone is looked up by name. Ignored without a root domain.</span>
-        </div>
-
-      </div>
-
-      <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0 18px;" />
-
-      <div>
-        <label style="display:flex; align-items:center; gap:8px;">
-          <input type="checkbox" id="override_cloud_params" style="width:auto; margin:0;" />
-          Override the organization's target-cloud defaults
+      <fieldset>
+        <legend><span class="n">4</span>Target cloud <span class="tagline">Advanced</span></legend>
+        <label class="switch">
+          <input type="checkbox" id="override_cloud_params" />
+          <span><b>Override the organization's target-cloud defaults</b>
+            <span class="hint">The workflow reads the target-cloud parameters and the
+              registry pull credentials from the
+              <code>PROVISION_AZURE_*</code> repository variables set by the platform
+              operators. Tick to pass explicit values for this run — a value entered
+              here always overrides the variable; a field left empty keeps falling
+              back to it.</span></span>
         </label>
-        <span class="hint">The workflow reads the target-cloud parameters and the
-          registry pull credentials from the
-          <code>PROVISION_AZURE_*</code> repository variables set by the platform
-          operators. Tick to pass explicit values for this run — a value entered
-          here always overrides the variable; a field left empty keeps falling
-          back to it.</span>
-      </div>
 
-      <div class="grid-2" id="cloud-params" hidden>
-
-        <div>
-          <label for="azure_tenant_id">Azure Tenant ID <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_tenant_id" name="azure_tenant_id"
-                 placeholder="11111111-1111-1111-1111-111111111111"
-                 pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
-          <span class="hint">Entra tenant GUID. Empty ⇒ <code>PROVISION_AZURE_TENANT_ID</code>.</span>
-          <div class="field-error" data-for="azure_tenant_id">Must be a GUID.</div>
+        <div class="grid-2" id="cloud-params" hidden>
+          <div>
+            <label for="azure_tenant_id">Azure Tenant ID <span class="opt">optional override</span></label>
+            <input type="text" id="azure_tenant_id" name="azure_tenant_id" class="mono"
+                   placeholder="11111111-1111-1111-1111-111111111111"
+                   pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
+            <span class="hint">Entra tenant GUID. Empty ⇒ <code>PROVISION_AZURE_TENANT_ID</code>.</span>
+            <div class="field-error" data-for="azure_tenant_id">Must be a GUID.</div>
+          </div>
+          <div>
+            <label for="azure_subscription_id">Azure Subscription ID <span class="opt">optional override</span></label>
+            <input type="text" id="azure_subscription_id" name="azure_subscription_id" class="mono"
+                   placeholder="00000000-0000-0000-0000-000000000000"
+                   pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
+            <span class="hint">GUID, 8-4-4-4-12 hex. Empty ⇒ <code>PROVISION_AZURE_SUBSCRIPTION_ID</code>.</span>
+            <div class="field-error" data-for="azure_subscription_id">Must be a GUID.</div>
+          </div>
+          <div>
+            <label for="azure_client_id">Azure Client ID (SP) <span class="opt">optional override</span></label>
+            <input type="text" id="azure_client_id" name="azure_client_id" class="mono"
+                   placeholder="00000000-0000-0000-0000-000000000000"
+                   pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
+            <span class="hint">Application (client) ID of the platform service principal. Empty ⇒ <code>PROVISION_AZURE_CLIENT_ID</code>.</span>
+            <div class="field-error" data-for="azure_client_id">Must be a GUID.</div>
+          </div>
+          <div>
+            <label for="azure_region">Azure region <span class="opt">optional override</span></label>
+            <input type="text" id="azure_region" name="azure_region" class="mono"
+                   placeholder="westeurope"
+                   pattern="^[a-z][a-z0-9]+$" />
+            <span class="hint">Region for all resources and the state storage account. Empty ⇒ <code>PROVISION_AZURE_REGION</code>.</span>
+            <div class="field-error" data-for="azure_region">Lowercase letters and digits, e.g. <code>westeurope</code>.</div>
+          </div>
+          <div>
+            <label for="azure_registry_username_secret_id">Registry username secret ID <span class="opt">optional override</span></label>
+            <input type="text" id="azure_registry_username_secret_id" name="azure_registry_username_secret_id" class="mono"
+                   placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
+                   pattern="^/.+$" />
+            <span class="hint">For private username + token registries (private GHCR, Docker Hub): resource ID of the Key Vault secret holding the registry username, together with the token secret ID, in the same vault. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID</code>, or public images and ACR. Ignored on reconcile runs.</span>
+            <div class="field-error" data-for="azure_registry_username_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
+          </div>
+          <div>
+            <label for="azure_registry_password_secret_id">Registry token secret ID <span class="opt">optional override</span></label>
+            <input type="text" id="azure_registry_password_secret_id" name="azure_registry_password_secret_id" class="mono"
+                   placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
+                   pattern="^/.+$" />
+            <span class="hint">Resource ID of the Key Vault secret holding the registry token. Credentials go into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID</code>. Ignored on reconcile runs.</span>
+            <div class="field-error" data-for="azure_registry_password_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
+          </div>
         </div>
+      </fieldset>
 
-        <div>
-          <label for="azure_subscription_id">Azure Subscription ID <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_subscription_id" name="azure_subscription_id"
-                 placeholder="00000000-0000-0000-0000-000000000000"
-                 pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
-          <span class="hint">GUID, 8-4-4-4-12 hex. Empty ⇒ <code>PROVISION_AZURE_SUBSCRIPTION_ID</code>.</span>
-          <div class="field-error" data-for="azure_subscription_id">Must be a GUID.</div>
+      <fieldset>
+        <legend><span class="n">5</span>Authorise &amp; dispatch</legend>
+        <p class="fs-help">The token only needs permission to dispatch a workflow on this repository — never any cloud credentials.</p>
+        <div class="grid-2">
+          <div>
+            <label for="platform_repo">Platform repo <span class="req">*</span></label>
+            <input type="text" id="platform_repo" name="platform_repo" required class="mono"
+                   pattern="^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" />
+            <span class="hint">This repo (auto-detected from the page URL).</span>
+            <div class="field-error" data-for="platform_repo">Format must be <code>owner/name</code>.</div>
+          </div>
+          <div>
+            <label for="token">GitHub token <span class="req">*</span></label>
+            <input type="password" id="token" name="token" required
+                   placeholder="ghp_… (fine-grained PAT)" />
+            <span class="hint">Fine-grained PAT with <em>Contents: write</em> on this repo (or classic <em>repo</em> scope). Kept in browser memory only.</span>
+            <div class="field-error" data-for="token">Required.</div>
+          </div>
         </div>
-
-        <div>
-          <label for="azure_client_id">Azure Client ID (SP) <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_client_id" name="azure_client_id"
-                 placeholder="00000000-0000-0000-0000-000000000000"
-                 pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" />
-          <span class="hint">Application (client) ID of the platform service principal. Empty ⇒ <code>PROVISION_AZURE_CLIENT_ID</code>.</span>
-          <div class="field-error" data-for="azure_client_id">Must be a GUID.</div>
-        </div>
-
-        <div>
-          <label for="azure_region">Azure region <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_region" name="azure_region"
-                 placeholder="westeurope"
-                 pattern="^[a-z][a-z0-9]+$" />
-          <span class="hint">Region for all resources and the state storage account. Empty ⇒ <code>PROVISION_AZURE_REGION</code>.</span>
-          <div class="field-error" data-for="azure_region">Lowercase letters and digits, e.g. <code>westeurope</code>.</div>
-        </div>
-
-        <div>
-          <label for="azure_registry_username_secret_id">Registry username secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_registry_username_secret_id" name="azure_registry_username_secret_id"
-                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
-                 pattern="^/.+$" />
-          <span class="hint">For private username + token registries (private GHCR, Docker Hub): resource ID of the Key Vault secret holding the registry username, together with the token secret ID, in the same vault. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID</code>, or public images and ACR. Ignored on reconcile runs.</span>
-          <div class="field-error" data-for="azure_registry_username_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
-        </div>
-
-        <div>
-          <label for="azure_registry_password_secret_id">Registry token secret ID <span class="hint" style="display:inline;">(optional override)</span></label>
-          <input type="text" id="azure_registry_password_secret_id" name="azure_registry_password_secret_id"
-                 placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
-                 pattern="^/.+$" />
-          <span class="hint">Resource ID of the Key Vault secret holding the registry token. Credentials go into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID</code>. Ignored on reconcile runs.</span>
-          <div class="field-error" data-for="azure_registry_password_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
-        </div>
-
-      </div>
-
-      <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0 18px;" />
-
-      <div class="grid-2">
-
-        <div>
-          <label for="infra_template_repo">Infrastructure template repo <span class="req">*</span></label>
-          <input type="text" id="infra_template_repo" name="infra_template_repo" required
-                 placeholder="owner/template-terraform-azure-webapp"
-                 pattern="^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" />
-          <span class="hint">Infrastructure archetype: Terraform modules + Checkov configs. <code>owner/name</code>.</span>
-          <div class="field-error" data-for="infra_template_repo">Format must be <code>owner/name</code>.</div>
-        </div>
-
-        <div>
-          <label for="infra_template_ref">Infrastructure template ref <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="infra_template_ref" name="infra_template_ref" placeholder="main" />
-          <span class="hint">Tag, branch or commit SHA pinning the infra template. Default: its default branch.</span>
-        </div>
-
-        <div>
-          <label for="app_template_repo">Application template repo <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="app_template_repo" name="app_template_repo"
-                 placeholder="owner/template-helloworld-express"
-                 pattern="^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?$" />
-          <span class="hint">Source for the new application repo. <code>owner/name</code>. Leave empty for infra-only provisioning.</span>
-          <div class="field-error" data-for="app_template_repo">Format must be <code>owner/name</code>.</div>
-        </div>
-
-        <div>
-          <label for="app_template_ref">Application template ref <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="app_template_ref" name="app_template_ref" placeholder="main" />
-          <span class="hint">Tag, branch or commit SHA pinning the app template. Default: its default branch.</span>
-        </div>
-
-        <div>
-          <label for="container_image">Container image <span class="req">*</span></label>
-          <input type="text" id="container_image" name="container_image" required
-                 placeholder="owner/template-helloworld-express:sha-af53b68" />
-          <span class="hint">Image reference <em>without</em> the registry host. Ignored on reconcile runs. The archetype fixes the container contract — port 8080, health endpoint <code>/health</code>; the image must follow it.</span>
-          <div class="field-error" data-for="container_image">Required.</div>
-        </div>
-
-        <div>
-          <label for="container_registry_url">Container registry URL <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="container_registry_url" name="container_registry_url"
-                 placeholder="ghcr.io" />
-          <span class="hint">Registry host for the image; defaults to ghcr.io when empty. Ignored on reconcile runs.</span>
-        </div>
-
-        <div>
-          <label for="ci_workflow_file">CI workflow file <span class="hint" style="display:inline;">(optional)</span></label>
-          <input type="text" id="ci_workflow_file" name="ci_workflow_file" placeholder="ci.yml" />
-          <span class="hint">Filename inside the application repo; must accept <code>workflow_dispatch</code>. Default <code>ci.yml</code>.</span>
-        </div>
-
-      </div>
-
-      <hr style="border: none; border-top: 1px solid var(--border); margin: 22px 0 18px;" />
-
-      <div class="grid-2">
-
-        <div>
-          <label for="platform_repo">Platform repo <span class="req">*</span></label>
-          <input type="text" id="platform_repo" name="platform_repo" required
-                 pattern="^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" />
-          <span class="hint">This repo (auto-detected from the page URL).</span>
-          <div class="field-error" data-for="platform_repo">Format must be <code>owner/name</code>.</div>
-        </div>
-
-        <div>
-          <label for="token">GitHub token <span class="req">*</span></label>
-          <input type="password" id="token" name="token" required
-                 placeholder="ghp_… (fine-grained PAT)" />
-          <span class="hint">Fine-grained PAT with <em>Contents: write</em> on this repo (or classic <em>repo</em> scope). Kept in browser memory only.</span>
-          <div class="field-error" data-for="token">Required.</div>
-        </div>
-
-      </div>
+      </fieldset>
 
       <div class="actions">
         <button type="submit" id="dispatch-btn" class="primary">Dispatch workflow</button>
-        <button type="button" id="reset-btn" class="secondary">Reset form</button>
+        <button type="button" id="reset-btn" class="secondary">Reset to defaults</button>
+        <span class="fine">Fires <code>azure-provision-infrastructure</code></span>
       </div>
 
       <div id="result" class="result" role="status" aria-live="polite"></div>
     </form>
   </section>
 
-  <section>
-    <h2>Preview — equivalent <code>curl</code></h2>
-    <div class="copy-row">
+  <!-- ── curl preview ─────────────────────────────────────────────────── -->
+  <details class="panel dev">
+    <summary class="panel-head">
+      <h2>Preview — equivalent <code>curl</code></h2>
       <button type="button" id="copy-curl" class="secondary copy-btn">Copy</button>
+      <svg class="chev"><use href="#i-chev"/></svg>
+    </summary>
+    <div class="code-wrap" style="padding-top:18px;">
+      <pre class="curl" id="curl-preview"># Fill the form above to see the curl preview</pre>
     </div>
-    <pre class="curl" id="curl-preview"># Fill the form above to see the curl preview</pre>
-  </section>
+  </details>
 
 </main>
+
+<aside>
+  <section class="panel summary">
+    <h3>Request summary</h3>
+    <dl>
+      <dt>Application</dt><dd id="sum-app"></dd>
+      <dt>Environment</dt><dd id="sum-env"></dd>
+      <dt>Mode</dt><dd id="sum-mode"></dd>
+      <dt>Hostname</dt><dd id="sum-host"></dd>
+      <dt>Image</dt><dd id="sum-image"></dd>
+      <dt>Cloud target</dt><dd id="sum-target"></dd>
+    </dl>
+    <hr />
+    <div class="lock"><svg><use href="#i-lock"/></svg>
+      <span>Your token never leaves this tab except in the call to the GitHub API, and is never stored.</span></div>
+    <hr />
+    <ul class="side-links">
+      <li><a href="setup-azure/">Azure setup guide →</a></li>
+      <li><a href="configure-dns/">Configure a DNS zone →</a></li>
+      <li><a href="troubleshooting/">Troubleshooting →</a></li>
+      <li><a href="provision.html">Back to the catalogue →</a></li>
+    </ul>
+  </section>
+</aside>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>Platform Engineering · Self-Service Portal</span>
+    <span><a href=".">Documentation home</a> · <a href="pages/">Site map</a></span>
+  </div>
+</footer>
 
 <script>
 (function () {
@@ -417,18 +621,36 @@
   const curlEl  = document.getElementById('curl-preview');
   const btn     = document.getElementById('dispatch-btn');
 
+  // Owner of the pre-filled reference templates and image; swapped for the
+  // detected platform owner so a fork points at its own copies.
+  const REFERENCE_OWNER = 'deors';
+
   // ── Auto-detect platform repo from the GitHub Pages URL.
   // <user>.github.io/<repo>/  → repo = <user>/<repo>
+  // Detected and pre-filled values are written as defaultValue too, so
+  // "Reset to defaults" restores them.
   (function detectRepo () {
     const input = document.getElementById('platform_repo');
     const host  = window.location.hostname;
     const path  = window.location.pathname.replace(/\/+$/, '');
-    if (host.endsWith('.github.io')) {
-      const owner = host.split('.github.io')[0];
-      const repo  = path.split('/')[1] || '';
-      if (owner && repo) input.value = `${owner}/${repo}`;
-    }
+    if (!host.endsWith('.github.io')) return;
+    const owner = host.split('.github.io')[0];
+    const repo  = path.split('/')[1] || '';
+    if (!owner || !repo) return;
+    input.value = input.defaultValue = `${owner}/${repo}`;
+    if (owner === REFERENCE_OWNER) return;
+    ['infra_template_repo', 'app_template_repo', 'container_image'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el.defaultValue.startsWith(`${REFERENCE_OWNER}/`)) {
+        el.value = el.defaultValue = owner + el.defaultValue.slice(REFERENCE_OWNER.length);
+      }
+    });
   })();
+
+  // ── Archetype details: the header link opens every topic ──────────────────
+  document.getElementById('open-details').addEventListener('click', () => {
+    document.querySelectorAll('#details details.fold').forEach(d => { d.open = true; });
+  });
 
   // ── Field-level validation feedback ────────────────────────────────────────
   function validateField (el) {
@@ -487,11 +709,29 @@
     return payload;
   }
 
+  // ── Request summary (aside) ────────────────────────────────────────────────
+  function updateSummary (p) {
+    const set = (id, val, fallback) => {
+      const el = document.getElementById(id);
+      el.textContent = val || fallback;
+      el.classList.toggle('empty', !val);
+    };
+    const c   = p.client_payload;
+    const env = { dev: 'dev', staging: 'staging', prod: 'prod', all: 'dev + staging + prod' }[c.environment];
+    set('sum-app',   c.app_name, 'not set');
+    set('sum-env',   env, 'not set');
+    set('sum-mode',  c.app_template_repo ? 'Full (infra + app)' : 'Infra-only');
+    set('sum-host',  c.main_domain ? `${c.app_name || '<app>'}.<env>.${c.main_domain}` : '', '*.azurewebsites.net');
+    set('sum-image', c.container_image ? `${c.container_registry_url || 'ghcr.io'}/${c.container_image}` : '', 'not set');
+    set('sum-target', overrideCb.checked ? 'Overridden for this run' : 'Organization defaults');
+  }
+
   // ── Live curl preview ──────────────────────────────────────────────────────
   function updateCurl () {
     const repo    = (document.getElementById('platform_repo').value || '').trim();
     const payload = buildPayload();
     const json    = JSON.stringify(payload, null, 2);
+    updateSummary(payload);
     if (!repo) { curlEl.textContent = '# Fill the form above to see the curl preview'; return; }
     curlEl.textContent =
       `curl -X POST \\\n` +
@@ -503,7 +743,8 @@
   }
   updateCurl();
 
-  document.getElementById('copy-curl').addEventListener('click', async () => {
+  document.getElementById('copy-curl').addEventListener('click', async (ev) => {
+    ev.preventDefault();   // the button sits in the fold's <summary>
     try {
       await navigator.clipboard.writeText(curlEl.textContent);
       const b = document.getElementById('copy-curl');
@@ -515,6 +756,7 @@
 
   document.getElementById('reset-btn').addEventListener('click', () => {
     form.reset();
+    cloudParams.hidden = !overrideCb.checked;
     form.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
     form.querySelectorAll('.field-error.visible').forEach(el => el.classList.remove('visible'));
     result.className = 'result';
@@ -530,6 +772,7 @@
     if (!allOk) {
       result.className = 'result error';
       result.textContent = 'Please fix the highlighted fields.';
+      form.querySelector('.invalid').focus();
       return;
     }
 

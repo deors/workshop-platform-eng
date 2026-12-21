@@ -6,213 +6,586 @@
   <title>Platform Engineering — Self-Service Provisioning</title>
   <style>
     :root {
-      --bg:        #f7f8fa;
+      --navy:      #001f45;
+      --navy-2:    #002d62;
+      --blue:      #004990;
+      --blue-2:    #0b5cad;
+      --blue-3:    #2f7fd0;
+      --sky:       #e8f0f9;
+      --sky-2:     #f3f7fc;
+      --bg:        #f4f7fb;
       --panel:     #ffffff;
-      --border:    #e1e4e8;
-      --text:      #24292f;
-      --muted:     #57606a;
-      --accent:    #0969da;
-      --accent-dk: #0550ae;
-      --code-bg:   #f6f8fa;
+      --line:      #d8e1ec;
+      --line-2:    #e9eef5;
+      --text:      #0f1f33;
+      --muted:     #56677d;
+      --ok:        #13795b;
+      --ok-bg:     #e3f5ee;
+      --soon:      #8a5a00;
+      --soon-bg:   #fff4dc;
+      --radius:    10px;
+      --shadow:    0 1px 2px rgba(0,31,69,.06), 0 4px 14px rgba(0,31,69,.06);
+      --shadow-lg: 0 2px 4px rgba(0,31,69,.08), 0 12px 32px rgba(0,31,69,.12);
+      --mono:      ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       color: var(--text);
       background: var(--bg);
-      line-height: 1.5;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
-      background: linear-gradient(135deg, #0969da 0%, #0550ae 100%);
-      color: white;
-      padding: 28px 0;
+    a { color: var(--blue-2); }
+    code { background: var(--sky); color: var(--navy-2); padding: 1px 6px; border-radius: 4px; font-size: 88%; font-family: var(--mono); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+
+    /* ── Top bar ─────────────────────────────────────────────────────────── */
+    .topbar { background: var(--navy); color: #fff; border-bottom: 3px solid var(--blue-3); }
+    .topbar .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+    .brand { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; }
+    .brand svg { width: 30px; height: 30px; flex: none; }
+    .brand b { display: block; font-size: 15px; letter-spacing: .2px; }
+    .brand small { display: block; font-size: 11px; opacity: .7; letter-spacing: 1.2px; text-transform: uppercase; }
+    .topnav { display: flex; gap: 4px; margin-left: auto; }
+    .topnav a { color: rgba(255,255,255,.82); text-decoration: none; font-size: 14px; padding: 8px 12px; border-radius: 6px; }
+    .topnav a:hover { background: rgba(255,255,255,.1); color: #fff; }
+    .topnav a.active { color: #fff; background: rgba(255,255,255,.14); }
+    @media (max-width: 760px) { .topnav { display: none; } }
+
+    /* ── Hero ────────────────────────────────────────────────────────────── */
+    .hero {
+      background:
+        radial-gradient(1200px 400px at 85% -20%, rgba(47,127,208,.35), transparent 60%),
+        linear-gradient(160deg, var(--navy-2) 0%, var(--blue) 100%);
+      color: #fff;
+      padding: 48px 0 92px;
     }
-    header .wrap { max-width: 900px; margin: 0 auto; padding: 0 24px; }
-    header h1 { margin: 0 0 6px; font-size: 28px; }
-    header p  { margin: 0; opacity: 0.92; }
+    .eyebrow { font-size: 12px; letter-spacing: 1.6px; text-transform: uppercase; opacity: .75; margin: 0 0 10px; }
+    .hero h1 { margin: 0 0 10px; font-size: 36px; line-height: 1.15; font-weight: 700; letter-spacing: -.3px; }
+    .hero p.lead { margin: 0; max-width: 680px; font-size: 17px; opacity: .9; }
+    .stats { display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+    .stat { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 8px 14px; font-size: 13px; }
+    .stat b { font-size: 18px; margin-right: 6px; }
 
-    main { max-width: 900px; margin: 24px auto 48px; padding: 0 24px; }
+    main { margin-top: -60px; padding-bottom: 56px; }
 
-    section {
+    /* ── Panels ──────────────────────────────────────────────────────────── */
+    .panel {
       background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 20px 24px;
-      margin-bottom: 20px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 26px 28px;
+      margin-bottom: 22px;
     }
-    section h2 { margin: 0 0 12px; font-size: 18px; }
-    section p:first-of-type { margin-top: 0; }
-    section ul, section ol { margin: 8px 0; padding-left: 22px; }
-    section li { margin: 6px 0; }
+    .panel > h2, .section-title { margin: 0 0 4px; font-size: 20px; color: var(--navy); letter-spacing: -.1px; }
+    .panel > p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
 
-    .clouds { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 680px) { .clouds { grid-template-columns: 1fr; } }
-
-    .cloud {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 18px 20px;
-      display: flex;
-      flex-direction: column;
-      background: var(--panel);
+    /* ── Catalogue toolbar ───────────────────────────────────────────────── */
+    .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0 8px; }
+    .search { position: relative; flex: 1 1 320px; }
+    .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); }
+    .search input {
+      width: 100%; padding: 10px 12px 10px 38px; font: inherit; font-size: 14px;
+      border: 1px solid var(--line); border-radius: 8px; background: var(--sky-2); color: var(--text); outline: none;
     }
-    .cloud h3 { margin: 0 0 4px; font-size: 16px; }
-    .cloud .stack { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
-    .cloud ul { margin: 0 0 16px; padding-left: 20px; font-size: 14px; }
-    .cloud .spacer { flex: 1; }
-    .cloud a.btn {
-      display: inline-block;
-      text-align: center;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 14px;
-      padding: 9px 18px;
-      border-radius: 6px;
-      background: var(--accent);
-      color: white;
+    .search input:focus { border-color: var(--blue-2); background: #fff; box-shadow: 0 0 0 3px rgba(11,92,173,.15); }
+    .chips { display: flex; gap: 6px; }
+    .chip {
+      font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 999px;
+      border: 1px solid var(--line); background: #fff; color: var(--muted); cursor: pointer;
     }
-    .cloud a.btn:hover { background: var(--accent-dk); }
-    .cloud .btn.disabled {
-      display: inline-block;
-      text-align: center;
-      font-weight: 600;
-      font-size: 14px;
-      padding: 9px 18px;
-      border-radius: 6px;
-      background: var(--code-bg);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      cursor: not-allowed;
+    .chip:hover { border-color: var(--blue-3); color: var(--blue); }
+    .chip[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .tool-link { font-size: 13px; color: var(--blue-2); background: none; border: none; cursor: pointer; font: inherit; font-size: 13px; padding: 6px 4px; }
+    .tool-link:hover { text-decoration: underline; }
+
+    /* ── Provider fold ───────────────────────────────────────────────────── */
+    details.provider { border: 1px solid var(--line); border-radius: var(--radius); margin-top: 14px; background: #fff; overflow: hidden; }
+    details.provider > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; gap: 14px;
+      padding: 16px 20px; background: linear-gradient(180deg, #fff, var(--sky-2));
     }
+    details.provider > summary::-webkit-details-marker { display: none; }
+    details.provider[open] > summary { border-bottom: 1px solid var(--line); }
+    .mono-tile {
+      width: 40px; height: 40px; border-radius: 9px; flex: none; display: grid; place-items: center;
+      font-weight: 800; font-size: 13px; letter-spacing: .3px; color: #fff; background: var(--blue);
+    }
+    .mono-tile.t2 { background: var(--navy-2); }
+    .mono-tile.t3 { background: var(--blue-3); }
+    .prov-name { font-weight: 700; font-size: 16px; color: var(--navy); }
+    .prov-meta { font-size: 13px; color: var(--muted); }
+    .prov-count { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    .chev { width: 18px; height: 18px; color: var(--muted); transition: transform .2s; }
+    details[open] > summary .chev { transform: rotate(180deg); }
 
-    table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
-    th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
-    th { background: var(--code-bg); font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; padding: 18px 20px 20px; }
 
-    code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 90%; }
-    a { color: var(--accent); }
-    .footer-nav { font-size: 14px; color: var(--muted); }
+    /* ── Archetype cards ─────────────────────────────────────────────────── */
+    .card {
+      border: 1px solid var(--line); border-radius: var(--radius); background: #fff;
+      display: flex; flex-direction: column; padding: 18px; position: relative;
+      transition: box-shadow .15s, transform .15s, border-color .15s;
+    }
+    .card.available { border-top: 3px solid var(--blue); }
+    .card.available:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); border-color: var(--blue-3); }
+    .card.soon { background: var(--sky-2); border-style: dashed; }
+    .card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+    .ico { width: 38px; height: 38px; border-radius: 8px; background: var(--sky); color: var(--blue); display: grid; place-items: center; flex: none; }
+    .card.soon .ico { background: #fff; color: var(--muted); border: 1px solid var(--line); }
+    .ico svg { width: 20px; height: 20px; }
+    .card h3 { margin: 0; font-size: 15px; color: var(--navy); line-height: 1.3; }
+    .card .svc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .card p.desc { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }
+    .card ul { margin: 0 0 14px; padding-left: 18px; font-size: 13px; color: var(--text); }
+    .card ul li { margin: 3px 0; }
+    .card .spacer { flex: 1; }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line-2); padding-top: 12px; }
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; background: var(--sky); color: var(--blue); }
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; }
+    .badge.ok   { background: var(--ok-bg); color: var(--ok); }
+    .badge.soon { background: var(--soon-bg); color: var(--soon); }
+    .badge.neutral { background: var(--sky); color: var(--blue); }
+    .card > .badge { align-self: flex-start; margin-bottom: 12px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 600; font-size: 13.5px;
+      padding: 8px 14px; border-radius: 7px; background: var(--blue); color: #fff; border: 1px solid var(--blue); white-space: nowrap; flex: none;
+    }
+    .btn:hover { background: var(--navy-2); border-color: var(--navy-2); }
+    .btn.ghost { background: #fff; color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+    .tpl { font-family: var(--mono); font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .empty { padding: 26px; text-align: center; color: var(--muted); font-size: 14px; }
+
+    /* ── How it works ────────────────────────────────────────────────────── */
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; counter-reset: step; margin-top: 18px; }
+    @media (max-width: 900px) { .steps { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 560px) { .steps { grid-template-columns: 1fr; } }
+    .step { position: relative; padding: 18px 18px 16px; border-radius: var(--radius); background: var(--sky-2); border: 1px solid var(--line-2); }
+    .step::before {
+      counter-increment: step; content: counter(step);
+      display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+      background: var(--blue); color: #fff; font-weight: 700; font-size: 13px; margin-bottom: 10px;
+    }
+    .step h4 { margin: 0 0 6px; font-size: 14.5px; color: var(--navy); }
+    .step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    .note { margin: 18px 0 0; font-size: 14px; color: var(--muted); }
+
+    /* ── Two-column lower area ───────────────────────────────────────────── */
+    .cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; }
+    @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+    .guides { display: grid; gap: 10px; margin-top: 16px; }
+    .guide {
+      display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line);
+      border-radius: 8px; text-decoration: none; color: inherit; transition: border-color .15s, background .15s;
+    }
+    .guide:hover { border-color: var(--blue-3); background: var(--sky-2); }
+    .guide .num { font-weight: 800; color: var(--blue); font-size: 13px; min-width: 22px; }
+    .guide b { display: block; color: var(--navy); font-size: 14.5px; }
+    .guide span { font-size: 13px; color: var(--muted); }
+    .ways { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
+    .ways li { padding-left: 16px; border-left: 3px solid var(--sky); font-size: 14px; }
+    .ways li b { color: var(--navy); }
+
+    footer { border-top: 1px solid var(--line); background: #fff; }
+    footer .wrap { display: flex; justify-content: space-between; gap: 16px; padding-top: 18px; padding-bottom: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+    footer a { color: var(--muted); }
   </style>
 </head>
 <body>
 
-<header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-web" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></symbol>
+  <symbol id="i-container" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></symbol>
+  <symbol id="i-cluster" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M12 7.2v4.3M10.4 12.8l-4 3.4M13.6 12.8l4 3.4"/><circle cx="12" cy="12.5" r="1.3"/></symbol>
+  <symbol id="i-func" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="15" width="18" height="4" rx="1"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h8v8H8z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#fff"/><path d="M16 6l9 5v10l-9 5-9-5V11z" fill="none" stroke="#004990" stroke-width="2.2" stroke-linejoin="round"/><path d="M16 16l9-5M16 16v10M16 16l-9-5" fill="none" stroke="#2f7fd0" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="topbar">
   <div class="wrap">
-    <h1>Self-Service Provisioning</h1>
-    <p>Provision and reconcile application resources on any supported cloud, from one platform.</p>
+    <a class="brand" href="provision.html">
+      <svg><use href="#i-logo"/></svg>
+      <span><small>Platform Engineering</small><b>Self-Service Portal</b></span>
+    </a>
+    <nav class="topnav">
+      <a class="active" href="provision.html">Catalogue</a>
+      <a href=".">Documentation</a>
+      <a href="setup-github/">Setup guides</a>
+      <a href="troubleshooting/">Troubleshooting</a>
+    </nav>
   </div>
-</header>
+</div>
 
-<main>
-
-  <section>
-    <h2>How this works</h2>
-    <p>
-      The platform stands up secure, observable, production-grade environments for an
-      application without the requesting team writing any infrastructure code. The
-      shape of a run is the same on every cloud:
-    </p>
-    <ol>
-      <li><strong>You describe the application</strong> — its name, the target environment, and which
-          infrastructure template (archetype) to use.</li>
-      <li><strong>The platform fires a GitHub Actions workflow</strong> via a <code>repository_dispatch</code>
-          event, using a token you supply in the browser.</li>
-      <li><strong>Terraform plans and applies</strong> the archetype's modules against your cloud account,
-          with state kept in a per-application backend the platform bootstraps for you.</li>
-      <li><strong>The result is verified</strong> by the archetype's own assertions, then summarised back
-          into a tracking issue.</li>
-    </ol>
-    <p>
-      Only the cloud-specific details differ — the identity model, the region parameter,
-      and the resources an archetype creates. That's why each cloud has its own form.
-    </p>
-  </section>
-
-  <section>
-    <h2>Choose your target cloud</h2>
-    <div class="clouds">
-
-      <div class="cloud">
-        <h3>Microsoft Azure</h3>
-        <p class="stack">App Service</p>
-        <ul>
-          <li>VNet integration + Private Endpoint</li>
-          <li>Managed Identity, Key Vault references</li>
-          <li>Application Insights + Log Analytics</li>
-          <li>Zone-redundant and autoscaled in prod</li>
-        </ul>
-        <div class="spacer"></div>
-        <a class="btn" href="provision-azure.html">Provision on Azure →</a>
-      </div>
-
-      <div class="cloud">
-        <h3>Amazon Web Services</h3>
-        <p class="stack">ECS Fargate</p>
-        <ul>
-          <li>VPC with public/private subnets, NAT</li>
-          <li>Application Load Balancer + ACM certificate</li>
-          <li>CloudWatch logs, alarms and X-Ray</li>
-          <li>Blue/green deployments via CodeDeploy</li>
-        </ul>
-        <div class="spacer"></div>
-        <a class="btn" href="provision-aws.html">Provision on AWS →</a>
-      </div>
-
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Self-service provisioning</p>
+    <h1>Production-grade environments,<br />one request away.</h1>
+    <p class="lead">Pick an archetype from the catalogue, describe your application and dispatch.
+      The platform provisions, hardens, verifies and reports back. No infrastructure code required.</p>
+    <div class="stats" id="stats">
+      <span class="stat"><b id="stat-clouds">3</b>cloud providers</span>
+      <span class="stat"><b id="stat-total">0</b>archetypes in the catalogue</span>
+      <span class="stat"><b id="stat-ready">0</b>ready to provision</span>
     </div>
+  </div>
+</section>
+
+<main class="wrap">
+
+  <!-- ── Catalogue ─────────────────────────────────────────────────────── -->
+  <section class="panel" id="catalogue">
+    <h2>Archetype catalogue</h2>
+    <p class="sub">Each archetype is a vetted infrastructure template with security, compliance and observability built in.
+      Archetypes marked <span class="badge soon">Coming soon</span> are on the roadmap and shown for reference.</p>
+
+    <div class="toolbar">
+      <label class="search">
+        <svg><use href="#i-search"/></svg>
+        <input type="search" id="q" placeholder="Search archetypes, services or capabilities…" aria-label="Search the catalogue" />
+      </label>
+      <div class="chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-filter="available" aria-pressed="false">Available</button>
+        <button type="button" class="chip" data-filter="soon" aria-pressed="false">Coming soon</button>
+      </div>
+      <button type="button" class="tool-link" id="toggle-all">Collapse all</button>
+    </div>
+
+    <!-- Azure -->
+    <details class="provider" open>
+      <summary>
+        <span class="mono-tile">Az</span>
+        <span><span class="prov-name">Microsoft Azure</span><br /><span class="prov-meta">Entra ID · Key Vault · Application Insights</span></span>
+        <span class="prov-count"><span class="badge neutral" data-count></span><svg class="chev"><use href="#i-chev"/></svg></span>
+      </summary>
+      <div class="grid">
+
+        <article class="card available" data-status="available">
+          <span class="badge ok">Available</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-web"/></svg></span>
+            <div><h3>Containerised web app</h3><div class="svc">App Service (Linux)</div></div></div>
+          <p class="desc">Private-by-default web app for containerised HTTP services, with sign-in enforced at the edge.</p>
+          <ul>
+            <li>VNet integration + private endpoint</li>
+            <li>Managed identity, Key Vault per environment</li>
+            <li>Deployment slots, zone-redundant prod</li>
+          </ul>
+          <div class="spacer"></div>
+          <div class="card-foot">
+            <span class="tpl">template-terraform-azure-webapp</span>
+            <a class="btn" href="provision-azure.html">Provision →</a>
+          </div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-container"/></svg></span>
+            <div><h3>Serverless containers</h3><div class="svc">Container Apps</div></div></div>
+          <p class="desc">Scale-to-zero container hosting with revisions, traffic splitting and event-driven scaling.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Compute</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-cluster"/></svg></span>
+            <div><h3>Kubernetes cluster</h3><div class="svc">Azure Kubernetes Service</div></div></div>
+          <p class="desc">Private cluster with workload identity, policy add-on and managed node pools per environment.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Compute</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-func"/></svg></span>
+            <div><h3>Event-driven functions</h3><div class="svc">Azure Functions</div></div></div>
+          <p class="desc">Functions on a premium plan with VNet integration, for queue, timer and HTTP triggers.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Serverless</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-db"/></svg></span>
+            <div><h3>Relational database</h3><div class="svc">Azure Database for PostgreSQL</div></div></div>
+          <p class="desc">Flexible server with private access, Entra authentication and geo-redundant backups in prod.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Data</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-net"/></svg></span>
+            <div><h3>Landing zone</h3><div class="svc">Hub-and-spoke networking</div></div></div>
+          <p class="desc">Infra-only foundation: hub VNet, firewall, private DNS zones and policy assignments.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Foundation</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+      </div>
+    </details>
+
+    <!-- AWS -->
+    <details class="provider" open>
+      <summary>
+        <span class="mono-tile t2">AWS</span>
+        <span><span class="prov-name">Amazon Web Services</span><br /><span class="prov-meta">IAM OIDC · Secrets Manager · CloudWatch</span></span>
+        <span class="prov-count"><span class="badge neutral" data-count></span><svg class="chev"><use href="#i-chev"/></svg></span>
+      </summary>
+      <div class="grid">
+
+        <article class="card available" data-status="available">
+          <span class="badge ok">Available</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-container"/></svg></span>
+            <div><h3>Containerised service</h3><div class="svc">ECS Fargate + ALB</div></div></div>
+          <p class="desc">Serverless containers behind a TLS 1.3 load balancer, with sign-in enforced on every request.</p>
+          <ul>
+            <li>VPC with private subnets and NAT</li>
+            <li>ACM certificate, Cognito authentication</li>
+            <li>Blue/green deploys via CodeDeploy</li>
+          </ul>
+          <div class="spacer"></div>
+          <div class="card-foot">
+            <span class="tpl">template-terraform-aws-fargate</span>
+            <a class="btn" href="provision-aws.html">Provision →</a>
+          </div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-func"/></svg></span>
+            <div><h3>Serverless API</h3><div class="svc">Lambda + API Gateway</div></div></div>
+          <p class="desc">HTTP API backed by Lambda functions, with authorisers, throttling and X-Ray tracing.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Serverless</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-cluster"/></svg></span>
+            <div><h3>Kubernetes cluster</h3><div class="svc">Amazon EKS</div></div></div>
+          <p class="desc">Private control plane, managed node groups and pod identity, with add-ons kept current.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Compute</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-db"/></svg></span>
+            <div><h3>Relational database</h3><div class="svc">Amazon RDS for PostgreSQL</div></div></div>
+          <p class="desc">Encrypted Multi-AZ instance in private subnets, with IAM authentication and automated backups.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Data</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-globe"/></svg></span>
+            <div><h3>Static website</h3><div class="svc">S3 + CloudFront</div></div></div>
+          <p class="desc">Private bucket served through a CDN with origin access control, WAF and a custom domain.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Web</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-queue"/></svg></span>
+            <div><h3>Messaging backbone</h3><div class="svc">SQS + SNS</div></div></div>
+          <p class="desc">Encrypted queues and topics with dead-letter handling and least-privilege producer roles.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Integration</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+      </div>
+    </details>
+
+    <!-- Google Cloud -->
+    <details class="provider" open>
+      <summary>
+        <span class="mono-tile t3">GC</span>
+        <span><span class="prov-name">Google Cloud</span><br /><span class="prov-meta">Workload Identity Federation · Secret Manager · Cloud Logging</span></span>
+        <span class="prov-count"><span class="badge neutral" data-count></span><svg class="chev"><use href="#i-chev"/></svg></span>
+      </summary>
+      <div class="grid">
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-container"/></svg></span>
+            <div><h3>Containerised service</h3><div class="svc">Cloud Run</div></div></div>
+          <p class="desc">Fully managed containers with a global HTTPS load balancer and identity-aware access.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Compute</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-cluster"/></svg></span>
+            <div><h3>Kubernetes cluster</h3><div class="svc">GKE Autopilot</div></div></div>
+          <p class="desc">Private Autopilot cluster with workload identity, binary authorisation and release channels.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Compute</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-func"/></svg></span>
+            <div><h3>Event-driven functions</h3><div class="svc">Cloud Run functions</div></div></div>
+          <p class="desc">Functions triggered by HTTP, Pub/Sub or Eventarc, with VPC egress and per-function identities.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Serverless</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-db"/></svg></span>
+            <div><h3>Relational database</h3><div class="svc">Cloud SQL for PostgreSQL</div></div></div>
+          <p class="desc">Private IP instance with IAM database authentication and high availability in prod.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Data</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+        <article class="card soon" data-status="soon">
+          <span class="badge soon">Coming soon</span>
+          <div class="card-head"><span class="ico"><svg><use href="#i-queue"/></svg></span>
+            <div><h3>Messaging backbone</h3><div class="svc">Pub/Sub</div></div></div>
+          <p class="desc">Topics and subscriptions with dead-letter topics, CMEK encryption and scoped publishers.</p>
+          <div class="spacer"></div>
+          <div class="card-foot"><div class="tags"><span class="tag">Integration</span></div><span class="btn ghost" aria-disabled="true">Planned</span></div>
+        </article>
+
+      </div>
+    </details>
+
+    <div class="empty" id="empty" hidden>No archetype matches your search.</div>
   </section>
 
-  <section>
-    <h2>Before your first run</h2>
-    <p>
-      Each cloud form assumes the platform has already been wired to your accounts.
-      That is a one-time job, split the same way these forms are:
-    </p>
-    <table>
-      <tr>
-        <th>Guide</th>
-        <th>What it covers</th>
-      </tr>
-      <tr>
-        <td><a href="setup-github/">Setup for GitHub</a></td>
-        <td>Hosting the repository, creating the <code>dev</code> / <code>staging</code> /
-            <code>prod</code> Environments, and the <code>GH_PAT</code> secret. Identical for every cloud —
-            do this first.</td>
-      </tr>
-      <tr>
-        <td><a href="setup-azure/">Setup for Azure</a></td>
-        <td>App Registration, OIDC federated credentials, RBAC roles.</td>
-      </tr>
-      <tr>
-        <td><a href="setup-aws/">Setup for AWS</a></td>
-        <td>OIDC identity provider, IAM role trust policy, state S3 bucket.</td>
-      </tr>
-    </table>
-    <p>
-      Whichever cloud you pick, the browser token you paste into the form only ever needs
-      permission to dispatch a workflow on <em>this</em> repository — never any cloud
-      credentials. See <a href="pages/">Pages site</a> for the exact scope.
-    </p>
+  <!-- ── How it works ──────────────────────────────────────────────────── -->
+  <section class="panel">
+    <h2>How a provisioning run works</h2>
+    <p class="sub">The shape of a run is the same on every cloud and every archetype.</p>
+    <div class="steps">
+      <div class="step"><h4>Describe the application</h4>
+        <p>Name it, choose the target environment and the archetype. Reference templates come pre-filled.</p></div>
+      <div class="step"><h4>Dispatch the workflow</h4>
+        <p>The form fires a GitHub Actions workflow through a <code>repository_dispatch</code> event, with a token you supply in the browser.</p></div>
+      <div class="step"><h4>Plan and apply</h4>
+        <p>OpenTofu applies the archetype's modules against your cloud account, with state in a per-application backend.</p></div>
+      <div class="step"><h4>Verify and report</h4>
+        <p>The archetype's own assertions check the result, which is summarised back into a tracking issue.</p></div>
+    </div>
+    <p class="note">Only the cloud-specific details differ — the identity model, the region parameter and the resources
+      an archetype creates. That is why each archetype has its own form.</p>
   </section>
 
-  <section>
-    <h2>Other ways to trigger a run</h2>
-    <p>The forms are a convenience, not the only entry point:</p>
-    <ul>
-      <li><strong>GitHub Actions UI</strong> — <em>Actions → &lt;cloud-provider&gt; - Provision &amp; Reconcile
-          Application Resources → Run workflow</em>.</li>
-      <li><strong>CLI wrapper</strong> — <code>scripts/trigger-provision-&lt;cloud-provider&gt;.sh</code>, which
-          builds and sends the same <code>repository_dispatch</code> payload.</li>
-      <li><strong>Raw API</strong> — <code>POST /repos/&lt;owner&gt;/&lt;repo&gt;/dispatches</code>. Each form
-          previews the exact <code>curl</code> equivalent as you fill it in.</li>
-    </ul>
-  </section>
+  <div class="cols">
+    <section class="panel">
+      <h2>Before your first run</h2>
+      <p class="sub">A one-time job for the platform operators, split the same way as the catalogue.</p>
+      <div class="guides">
+        <a class="guide" href="setup-github/"><span class="num">01</span>
+          <span><b>Setup for GitHub</b><span>Repository hosting, the <code>dev</code> / <code>staging</code> / <code>prod</code> Environments and the <code>GH_PAT</code> secret. Identical for every cloud — do this first.</span></span></a>
+        <a class="guide" href="setup-azure/"><span class="num">02</span>
+          <span><b>Setup for Azure</b><span>App registration, OIDC federated credentials, RBAC roles.</span></span></a>
+        <a class="guide" href="setup-aws/"><span class="num">03</span>
+          <span><b>Setup for AWS</b><span>OIDC identity provider, IAM role trust policy, state S3 bucket.</span></span></a>
+      </div>
+      <p class="note">Whichever cloud you pick, the browser token you paste into a form only ever needs permission to
+        dispatch a workflow on <em>this</em> repository — never any cloud credentials. See the
+        <a href="pages/">Pages site</a> notes for the exact scope.</p>
+    </section>
 
-  <p class="footer-nav">
-    <a href=".">← back to documentation home</a>
-  </p>
+    <section class="panel">
+      <h2>Other ways to trigger a run</h2>
+      <p class="sub">The forms are a convenience, not the only entry point.</p>
+      <ul class="ways">
+        <li><b>GitHub Actions UI</b><br /><em>Actions → &lt;cloud-provider&gt; - Provision &amp; Reconcile Application Resources → Run workflow</em>.</li>
+        <li><b>CLI wrapper</b><br /><code>scripts/trigger-provision-&lt;cloud-provider&gt;.sh</code> builds and sends the same <code>repository_dispatch</code> payload.</li>
+        <li><b>Raw API</b><br /><code>POST /repos/&lt;owner&gt;/&lt;repo&gt;/dispatches</code>. Each form previews the exact <code>curl</code> equivalent as you fill it in.</li>
+      </ul>
+    </section>
+  </div>
 
 </main>
+
+<footer>
+  <div class="wrap">
+    <span>Platform Engineering · Self-Service Portal</span>
+    <span><a href=".">Documentation home</a> · <a href="pages/">Site map</a></span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  const cards     = Array.from(document.querySelectorAll('.card'));
+  const providers = Array.from(document.querySelectorAll('details.provider'));
+  const q         = document.getElementById('q');
+  const chips     = Array.from(document.querySelectorAll('.chip'));
+  const empty     = document.getElementById('empty');
+  const toggleAll = document.getElementById('toggle-all');
+  let status = 'all';
+
+  document.getElementById('stat-total').textContent = cards.length;
+  document.getElementById('stat-ready').textContent = cards.filter(c => c.dataset.status === 'available').length;
+  document.getElementById('stat-clouds').textContent = providers.length;
+
+  function apply () {
+    const term = q.value.trim().toLowerCase();
+    let shown = 0;
+    providers.forEach(p => {
+      const own = Array.from(p.querySelectorAll('.card'));
+      let n = 0;
+      own.forEach(c => {
+        const match = (status === 'all' || c.dataset.status === status) &&
+                      (!term || c.textContent.toLowerCase().includes(term) ||
+                                p.querySelector('summary').textContent.toLowerCase().includes(term));
+        c.hidden = !match;
+        if (match) n++;
+      });
+      const ready = own.filter(c => c.dataset.status === 'available').length;
+      p.querySelector('[data-count]').textContent =
+        (term || status !== 'all') ? `${n} match${n === 1 ? '' : 'es'}` : `${ready} of ${own.length} available`;
+      p.hidden = n === 0;
+      if ((term || status !== 'all') && n > 0) p.open = true;
+      shown += n;
+    });
+    empty.hidden = shown > 0;
+    syncToggle();
+  }
+
+  function syncToggle () {
+    const visible = providers.filter(p => !p.hidden);
+    toggleAll.textContent = visible.some(p => p.open) ? 'Collapse all' : 'Expand all';
+  }
+
+  q.addEventListener('input', apply);
+  chips.forEach(ch => ch.addEventListener('click', () => {
+    status = ch.dataset.filter;
+    chips.forEach(c => c.setAttribute('aria-pressed', String(c === ch)));
+    apply();
+  }));
+  toggleAll.addEventListener('click', () => {
+    const open = toggleAll.textContent === 'Expand all';
+    providers.forEach(p => { p.open = open; });
+    syncToggle();
+  });
+  providers.forEach(p => p.addEventListener('toggle', syncToggle));
+  apply();
+})();
+</script>
 
 </body>
 </html>
