@@ -77,6 +77,27 @@ Useful diagnostic command:
 gh run view <run-id> -R <owner>/<app> --log-failed
 ```
 
+### First CI run fails at `Set up job`: `The actions … are not allowed in <owner>/<app>`
+
+The full message ends with `because all actions must be from a repository
+owned by <owner>` (or names the allowed patterns), yet the repository's
+Actions settings allow those actions. The platform creates a new application
+repository with Actions disabled and enables it just before dispatching the
+first CI run; for a short time afterwards GitHub can still check new runs
+against a stricter policy than the one the settings show.
+
+The platform waits before dispatching and, when the first CI run is rejected
+this way anyway, reruns it once: the *Observe CI in app repo* job logs a
+warning and the Run report and the app issue comment say the run was rerun.
+If the rerun is rejected too, the policy really is restrictive: check
+**Settings → Actions → General** in the app repository and, for an
+organization, the organization's Actions policy, then rerun the CI run:
+
+```bash
+gh api repos/<owner>/<app>/actions/permissions
+gh run rerun <run-id> -R <owner>/<app>
+```
+
 ### Preflight — the container image check fails or warns
 
 Preflight checks the image anonymously against its registry: the platform

@@ -1561,8 +1561,10 @@ jobs:
   #     `create-app-repo` leaves Actions disabled, so the run starts only now,
   #     after the environments and the cloud identity are configured. This job
   #     enables Actions, dispatches the CI workflow, watches that exact run to
-  #     completion (bounded by the deadline in watch-run.sh), and propagates
-  #     its conclusion as this job's status.
+  #     completion (bounded by the deadline in watch-first-ci.sh), and
+  #     propagates its conclusion as this job's status. A run GitHub rejected
+  #     at set-up because the allowed-actions policy had not yet applied is
+  #     rerun once.
   #
   #     Contract with the template repo: ci.yml accepts `workflow_dispatch`,
   #     runs build/test AND calls the dev-deploy job as a reusable workflow
@@ -1577,11 +1579,12 @@ jobs:
     needs: [resolve-inputs, create-app-repo, configure-environments, configure-federated-credentials]
     if: needs.resolve-inputs.outputs.with_app_repo == 'true' && needs.create-app-repo.outputs.first_ci_pending == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # backstop above the watch-run.sh deadline
+    timeout-minutes: 45   # backstop above the watch-first-ci.sh deadline
     outputs:
       ci_run_id:     ${{ steps.ci.outputs.ci_run_id }}
       ci_run_url:    ${{ steps.ci.outputs.ci_run_url }}
       ci_conclusion: ${{ steps.ci.outputs.ci_conclusion }}
+      ci_retried:    ${{ steps.ci.outputs.ci_retried }}
     steps:
       - name: Checkout (for helper scripts)
         uses: *checkout
@@ -1601,15 +1604,9 @@ jobs:
           WORKFLOW_FILE: ${{ needs.resolve-inputs.outputs.ci_workflow_file }}
           RUN_ID:        ${{ steps.start.outputs.run_id }}
           SINCE:         ${{ steps.start.outputs.dispatched_at }}
-        run: |
-          bash scripts/watch-run.sh \
-            --repo        "$REPO_FULL" \
-            --workflow    "$WORKFLOW_FILE" \
-            --run-id      "$RUN_ID" \
-            --since       "$SINCE" \
-            --output-key  ci
+        run: bash scripts/watch-first-ci.sh
 
-      # watch-run.sh always exits 0 (it reports the conclusion via outputs).
+      # watch-first-ci.sh always exits 0 (it reports the conclusion via outputs).
       # Translate a non-success conclusion into a job failure here so the
       # platform run reflects reality.
       - name: Fail on non-success conclusion
@@ -1674,6 +1671,7 @@ jobs:
           CI_RUN_ID:       ${{ needs.observe-ci.outputs.ci_run_id }}
           CI_RUN_URL:      ${{ needs.observe-ci.outputs.ci_run_url }}
           CI_CONCLUSION:   ${{ needs.observe-ci.outputs.ci_conclusion }}
+          CI_RETRIED:      ${{ needs.observe-ci.outputs.ci_retried }}
         run: scripts/run-outcome.sh app-comment > /tmp/app-comment.md
 
       - name: Post app issue comment
@@ -1690,7 +1688,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────────────────
   final-summary:
     name: Run report
-    needs: [resolve-inputs, create-app-issue, create-infra-issue, comment-app-issue, comment-infra-issue]
+    needs: [resolve-inputs, create-app-issue, create-infra-issue, observe-ci, comment-app-issue, comment-infra-issue]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -1716,4 +1714,5 @@ jobs:
           RUN_URL:         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           APP_ISSUE_URL:   ${{ needs.create-app-issue.outputs.app_issue_url }}
           INFRA_ISSUE_URL: ${{ needs.create-infra-issue.outputs.infra_issue_url }}
+          CI_RETRIED:      ${{ needs.observe-ci.outputs.ci_retried }}
         run: scripts/run-outcome.sh report >> "$GITHUB_STEP_SUMMARY"
