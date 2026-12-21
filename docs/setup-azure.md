@@ -532,7 +532,9 @@ What has to exist beforehand:
    registrar by setting the domain's NS records to the zone's name servers
    (`az network dns zone show -g <rg> -n <domain> --query nameServers`). The
    certificate is issued with a DNS-01 challenge in this zone, so issuance
-   fails until the delegation resolves publicly.
+   fails until the delegation resolves publicly. [Configure DNS for Azure
+   custom hostnames](configure-dns.md) walks through it with CLI commands,
+   including delegating a subdomain from a Route 53 zone you already have.
 2. **CAA records**, if the domain has any, must allow `letsencrypt.org`.
 
 No new roles or Graph permissions are needed: the SP's subscription-scope

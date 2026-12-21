@@ -218,6 +218,7 @@ operator                ┌─────────────────�
 │   ├── provision-aws.html                   # Self-service provisioning form (AWS)
 │   ├── setup-github.md                      # One-time GitHub setup (every cloud)
 │   ├── setup-azure.md                       # One-time Azure setup
+│   ├── configure-dns.md                     # Azure DNS zone for optional custom hostnames
 │   └── troubleshooting.md                   # GitHub/Actions, tfstate & cloud-login issues
 ├── scripts/                                 # cloud-specific scripts carry an -azure / -aws suffix
 │   ├── bootstrap-tfstate-azure.sh           # Idempotent az-cli state bootstrap (storage account)
