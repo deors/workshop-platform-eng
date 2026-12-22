@@ -44,7 +44,8 @@ GATE_ACTIONS="${GATE_ACTIONS:-false}"
 OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 READY_ATTEMPTS="${READY_ATTEMPTS:-30}"
 READY_INTERVAL="${READY_INTERVAL:-2}"
-SEED_RUN_ATTEMPTS="${SEED_RUN_ATTEMPTS:-30}"
+# A disabled repository can take more than a minute to end a queued run.
+SEED_RUN_TIMEOUT="${SEED_RUN_TIMEOUT:-300}"
 SEED_RUN_INTERVAL="${SEED_RUN_INTERVAL:-2}"
 # GitHub creates the run for a push several seconds after the push; a run that
 # raced the disable shows up within this window.
@@ -139,12 +140,11 @@ fi
 if [[ "${GATE_ACTIONS}" == "true" ]]; then
   WAIT=$(( GENERATED_AT + SETTLE_SECONDS - $(date +%s) ))
   (( WAIT > 0 )) && sleep "${WAIT}"
-  # A disabled repository ends its queued runs within seconds; a run can only
-  # be deleted once completed. The run list keeps showing a deleted run for a
-  # while, so each run is deleted once and then left out.
-  CLEAN=false
+  # A run can only be deleted once completed. The run list keeps showing a
+  # deleted run for a while, so each run is deleted once and then left out.
+  DEADLINE=$(( $(date +%s) + SEED_RUN_TIMEOUT ))
   DELETED=" "
-  for _ in $(seq 1 "${SEED_RUN_ATTEMPTS}"); do
+  while :; do
     RUNS=$(gh api "repos/${REPO_FULL}/actions/runs" \
              --jq '.workflow_runs[] | "\(.id) \(.status)"') \
       || { echo "::error::Could not list the workflow runs of ${REPO_FULL}"; exit 1; }
@@ -162,13 +162,15 @@ if [[ "${GATE_ACTIONS}" == "true" ]]; then
       fi
     done <<<"${RUNS}"
     # Clean once a listing shows nothing new: no run left to delete or to wait for.
-    if [[ -z "${REMAINING}" && "${DELETED_NOW}" == "false" ]]; then CLEAN=true; break; fi
+    [[ -z "${REMAINING}" && "${DELETED_NOW}" == "false" ]] && break
+    # At the deadline, a pass that only deleted runs still leaves a clean repository.
+    if (( $(date +%s) >= DEADLINE )); then
+      [[ -z "${REMAINING}" ]] && break
+      echo "::error::Runs started before Actions was disabled on ${REPO_FULL} did not complete within ${SEED_RUN_TIMEOUT}s: ${REMAINING%, }"
+      exit 1
+    fi
     sleep "${SEED_RUN_INTERVAL}"
   done
-  if [[ "${CLEAN}" != "true" ]]; then
-    echo "::error::Runs started before Actions was disabled on ${REPO_FULL} did not complete in time: ${REMAINING%, }"
-    exit 1
-  fi
 fi
 
 # The pushed commit is known exactly; the branches API may still lag behind it.
