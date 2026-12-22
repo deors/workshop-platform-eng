@@ -428,10 +428,26 @@ jobs:
           #      [create,delete]   → replacement
           #    A "tag-only" update is one whose sole differing top-level
           #    attribute is `tags`.
+          #
+          #    An `acme_certificate` update whose changed attributes are all
+          #    `renewal_info_*` is left out: those are renewal hints the
+          #    certificate authority returns on every read, not Azure state.
+          cat > /tmp/drift-defs.jq <<'JQEOF'
+          def changed_attrs:
+            (.change.before // {}) as $b | (.change.after // {}) as $a
+            | (($b|keys) + ($a|keys) | unique) | map(select($b[.] != $a[.]));
+          def renewal_hints_only:
+            .type == "acme_certificate" and .change.actions == ["update"]
+            and (changed_attrs | length > 0 and all(test("^renewal_info_")));
+          def drift_entries:
+            [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ];
+          def reported_drift:
+            [ drift_entries[] | select(renewal_hints_only | not) ];
+          JQEOF
           cat > /tmp/drift.jq <<'JQEOF'
           def addr_list($items):
             ($items | map("    - `\(.)`") | join("\n"));
-          [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ] as $d
+          reported_drift as $d
           | ( [ $d[] | select(.change.actions == ["create"]) | .address ] ) as $created
           | ( [ $d[] | select(.change.actions == ["delete"]) | .address ] ) as $deleted
           | ( [ $d[] | select((.change.actions|sort) == ["create","delete"]) | .address ] ) as $replaced
@@ -451,7 +467,7 @@ jobs:
           + ( if ($tagonly|length) > 0 then "\n- 🏷️ **Tag-only changes**:\n" + addr_list($tagonly) + "\n" else "" end )
           JQEOF
           cat > /tmp/drift-counts.jq <<'JQEOF'
-          [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ] as $d
+          reported_drift as $d
           | ( [ $d[] | select(.change.actions == ["create"]) ] | length ) as $created
           | ( [ $d[] | select(.change.actions == ["delete"]) ] | length ) as $deleted
           | ( [ $d[] | select((.change.actions|sort) == ["create","delete"]) ] | length ) as $replaced
@@ -462,6 +478,13 @@ jobs:
           | ( [ $updchanges[] | select(. != ["tags"]) ] | length ) as $modified
           | "\($created) \($deleted) \($replaced) \($modified) \($tagonly)"
           JQEOF
+          cat > /tmp/drift-hints-only.jq <<'JQEOF'
+          (drift_entries | length > 0) and (reported_drift | length == 0)
+          and ([ .output_changes[]? | select((.actions // []) != ["no-op"]) ] | length == 0)
+          JQEOF
+          for f in drift drift-counts drift-hints-only; do
+            cat /tmp/drift-defs.jq "/tmp/${f}.jq" > "/tmp/${f}.full.jq"
+          done
 
           # Collected terraform/az outputs are uploaded as a workflow artifact.
           ARTIFACT_ROOT="${GITHUB_WORKSPACE:-$PWD}/drift-artifacts"
@@ -621,13 +644,18 @@ jobs:
                   SUMMARY+="- \`${env}\` — ✅ no drift (state matches Azure)"$'\n'
                   ;;
                 2)
+                  if [[ -s "${DIR}/plan.json" ]] \
+                     && [[ "$(jq -r -f /tmp/drift-hints-only.full.jq "${DIR}/plan.json" 2>/dev/null)" == "true" ]]; then
+                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches Azure; certificate renewal hints ignored)"$'\n'
+                    continue
+                  fi
                   # Build the structured breakdown from the plan JSON. Fall back
                   # to the raw log if the JSON is missing or cannot be parsed.
                   DRIFT_MD=""
                   COUNTS=""
                   if [[ -s "${DIR}/plan.json" ]]; then
-                    DRIFT_MD=$(jq -r -f /tmp/drift.jq "${DIR}/plan.json" 2>/dev/null)
-                    COUNTS=$(jq -r -f /tmp/drift-counts.jq "${DIR}/plan.json" 2>/dev/null)
+                    DRIFT_MD=$(jq -r -f /tmp/drift.full.jq "${DIR}/plan.json" 2>/dev/null)
+                    COUNTS=$(jq -r -f /tmp/drift-counts.full.jq "${DIR}/plan.json" 2>/dev/null)
                   fi
                   if [[ -n "$COUNTS" ]]; then
                     read -r C_ADD C_DEL C_REP C_MOD C_TAG <<<"$COUNTS"

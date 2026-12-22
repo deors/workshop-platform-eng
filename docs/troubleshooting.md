@@ -167,6 +167,12 @@ the renewal is a change of configuration that only a full plan shows. A
 provisioning or reconcile run renews it; `verify` fails once 14 days or less
 are left.
 
+The certificate's renewal hints (`renewal_info_*` on `acme_certificate`) are
+read from the certificate authority on every refresh and change between
+reads. The sweep ignores a change limited to them and reports the environment
+as no drift, noting that the hints were ignored; any other change to the
+certificate is still reported.
+
 ### Environments exist but OIDC still fails
 
 Check the environment **name** matches exactly — the OIDC subject is
