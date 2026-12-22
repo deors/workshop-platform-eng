@@ -395,20 +395,37 @@ jobs:
           #    attribute is `tags` (or `tags_all`, which the AWS provider
           #    computes from provider default_tags + resource tags).
           #
-          #    An `aws_ecs_service` update whose only changed attribute is
-          #    `task_definition` is left out: the application's deploy pipeline
-          #    owns it.
+          #    An `aws_ecs_service` update limited to `task_definition` and a
+          #    `load_balancer` target group switch between two of the
+          #    environment's own target groups is left out: the application's
+          #    deploy pipeline (CodeDeploy blue/green) owns both.
           cat > /tmp/drift-defs.jq <<'JQEOF'
           def changed_attrs:
             (.change.before // {}) as $b | (.change.after // {}) as $a
             | (($b|keys) + ($a|keys) | unique) | map(select($b[.] != $a[.]));
-          def deployed_task_definition_only:
+          def env_target_groups:
+            [ .prior_state.values? | .. | objects
+              | select(.type? == "aws_lb_target_group" and .mode? == "managed")
+              | .values.arn? // empty ];
+          def target_group_switch_only($tgs):
+            (.change.before.load_balancer // []) as $b
+            | (.change.after.load_balancer // []) as $a
+            | ($b | length) > 0 and ($b | length) == ($a | length)
+            and all(range(0; $b | length);
+                  ($b[.] | del(.target_group_arn)) == ($a[.] | del(.target_group_arn))
+                  and ($b[.].target_group_arn as $t | any($tgs[]; . == $t))
+                  and ($a[.].target_group_arn as $t | any($tgs[]; . == $t)));
+          def deployed_service_only($tgs):
             .type == "aws_ecs_service" and .change.actions == ["update"]
-            and changed_attrs == ["task_definition"];
+            and (changed_attrs | length > 0
+                 and all(. == "task_definition" or . == "load_balancer"))
+            and ((changed_attrs | any(. == "load_balancer") | not)
+                 or target_group_switch_only($tgs));
           def drift_entries:
             [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ];
           def reported_drift:
-            [ drift_entries[] | select(deployed_task_definition_only | not) ];
+            env_target_groups as $tgs
+            | [ drift_entries[] | select(deployed_service_only($tgs) | not) ];
           JQEOF
           cat > /tmp/drift.jq <<'JQEOF'
           def addr_list($items):
@@ -625,7 +642,7 @@ jobs:
                 2)
                   if [[ -s "${DIR}/plan.json" ]] \
                      && [[ "$(jq -r -f /tmp/drift-ignored-only.full.jq "${DIR}/plan.json" 2>/dev/null)" == "true" ]]; then
-                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches AWS; ignored: deployed task definition)"$'\n'
+                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches AWS; ignored: deployed task definition and blue/green target group)"$'\n'
                     continue
                   fi
                   # Build the structured breakdown from the plan JSON. Fall back
