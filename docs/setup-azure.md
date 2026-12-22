@@ -555,7 +555,9 @@ provisioning workflow for each environment more often than a third of the
 certificate's lifetime (every 30 days for today's 90-day certificates). The
 scheduled drift sweep does **not** report a due renewal. It runs a
 refresh-only plan, which compares the state with what exists in Azure, while
-a renewal only shows up in a full plan against the configuration. The signal
+a renewal only shows up in a full plan against the configuration. It also
+ignores the renewal hints the certificate authority returns on every read,
+so they don't open a drift issue each week. The signal
 that a renewal is overdue is `verify`, which fails when the bound
 certificate has 14 days or less left.
 
