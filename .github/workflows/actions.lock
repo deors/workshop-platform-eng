@@ -17,10 +17,12 @@ workflows:
     '.github/workflows/delete-app-resources-all.yml': []
     '.github/workflows/delete-app-resources-single-aws.yml':
         - 'actions/checkout@v6.1.0'
+        - 'actions/upload-artifact@v7.0.2'
         - 'aws-actions/configure-aws-credentials@v6.3.2'
         - 'opentofu/setup-opentofu@v2.0.2'
     '.github/workflows/delete-app-resources-single.yml':
         - 'actions/checkout@v6.1.0'
+        - 'actions/upload-artifact@v7.0.2'
         - 'azure/login@v3.1.0'
         - 'opentofu/setup-opentofu@v2.0.2'
     '.github/workflows/delete-resource-group-aws.yml':

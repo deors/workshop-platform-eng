@@ -409,6 +409,74 @@ by the provision workflow **in the same run**. Two causes:
 Private repositories need a plan that includes artifact attestations; the
 public platform repository does not.
 
+### Both clouds — teardown destroy `Skipped (infra repo not found; N resources in state)`
+
+A teardown destroys an environment with `tofu destroy`, using the
+configuration in the application's infrastructure repository. It first reads
+the environment's state straight from the state backend and decides:
+
+| State | Infrastructure repository | Destroy |
+|---|---|---|
+| missing, or no managed resources | either | skipped: `Nothing to destroy (no state)` / `(empty state)` |
+| lists resources | present | runs from the repository |
+| lists resources | gone | **skipped**: the job fails and the state is kept |
+
+Without the repository the platform does not know the environment's exact
+configuration, so it destroys nothing it would have to guess. The rest of the
+teardown still runs: the [sweep report](#both-clouds--reading-the-teardown-sweep-report)
+lists what is left, the resource group is deleted, and the GitHub Environment
+and OIDC access are removed. What that leaves depends on the cloud:
+
+- **Azure**: deleting the resource group removes everything inside it. The
+  sweep lists what lives outside it: app registrations (the teardown deletes
+  these too), custom hostname DNS records, and Key Vault access policies or
+  role assignments held by the group's managed identities.
+- **AWS**: the resource group is only a saved tag query, so the whole
+  environment keeps running (ECS, load balancer, VPC with its NAT gateway,
+  Cognito, IAM roles). The teardown does not deregister task definitions or
+  delete log groups either, because the environment is still running. The sweep
+  lists every resource with a delete command.
+
+Either restore the infrastructure repository with the configuration the
+environment was provisioned with, then re-run the teardown, or delete the
+listed resources by hand. The
+state stays in the backend until it is deleted with the rest of the
+application: the delete-all workflows keep the state backend when an
+environment's teardown fails.
+
+Repositories are deleted last, after the teardown has finished, so this
+should only happen when they were deleted early or a provisioning run
+failed after the state backend was created but before the repository existed.
+
+### Both clouds — reading the teardown sweep report
+
+Every single-environment teardown ends with a sweep of what is left of the
+environment. The report is in the run summary and in the
+`teardown-report-<env>` artifact (Markdown plus the raw JSON). It never
+deletes anything itself.
+
+- **`Nothing left`**: the sweep found no resource of the environment. This
+  is the expected result after a clean destroy.
+- **`N resource(s) of this environment are left`**: each table row gives the
+  resource's type, name, ID and a command that deletes it by hand. On AWS,
+  delete in dependency order: ECS services, the load balancer and NAT gateway
+  first, then the rest of the VPC.
+- **`The sweep could not list everything`**: a listing failed, and the
+  warning under that section says which one and why. An empty table there
+  proves nothing; check by hand or re-run the failed jobs.
+
+Each cloud lists by its own grouping, and the report says what that grouping
+cannot see:
+
+| Cloud | What is listed | What is not seen |
+|---|---|---|
+| Azure | the resource group's contents, listed before the group is deleted (they go with it, unless the deletion fails); app registrations; DNS records tagged for the environment; access policies and role assignments of the group's identities | resources created outside the group under other names; soft-deleted Key Vaults, which are expected |
+| AWS | resources carrying the resource group's tags (`application`, `environment`, `platform`), queried through the tagging API; the environment's IAM roles | untagged resources AWS creates itself (Container Insights log group, CodeDeploy task sets, network interfaces); resources the app added without the tags or in another region |
+
+The AWS tagging API can still list a resource for a short while after it is
+deleted. If an entry appears right after a successful destroy, check that it
+still exists before deleting it by hand.
+
 ### Azure — teardown `OpenTofu destroy` fails or reports `Incomplete (N left in state)`
 
 The Azure teardown first runs `tofu destroy` against the environment's state,
@@ -428,9 +496,9 @@ blob, most often because the platform identity's login was refused (for
 example a federated credential created moments before the run). The
 group is still deleted; re-run the failed jobs once access works.
 
-`Skipped (infra repo not found)` means the infrastructure repository was
-deleted before the teardown; the group is still deleted, but resources outside
-it are not. Delete repositories only after the teardown has finished.
+`Skipped (infra repo not found; N resources in state)` means the
+infrastructure repository was deleted before the teardown: see
+[teardown destroy skipped](#both-clouds--teardown-destroy-skipped-infra-repo-not-found-n-resources-in-state).
 
 ### Azure — apply fails with `already exists` on a custom hostname DNS record
 

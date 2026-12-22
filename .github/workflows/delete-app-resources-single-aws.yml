@@ -4,23 +4,27 @@ name: AWS - Delete Application Resources (Single Environment)
 #
 #   1. destroy the infrastructure, then the ECS task-definition revisions and
 #      CloudWatch log groups the destroy leaves behind
-#   2. delete the environment's resource group object
-#   3. remove the application repo's GitHub Environment and its variables
-#   4. remove the environment's OIDC trust subject
+#   2. sweep: report what is left of the environment (never deletes)
+#   3. delete the environment's resource group object
+#   4. remove the application repo's GitHub Environment and its variables
+#   5. remove the environment's OIDC trust subject
 #
 # The application REPOSITORY is never deleted — only the Environment inside it.
 #
 # HOW THE INFRASTRUCTURE IS DESTROYED
 #
 # An AWS resource group is only a saved tag query, so deleting it destroys
-# nothing. Teardown therefore runs `tofu destroy`
-# against the recorded state in the app's infra repo, which is both authoritative
-# about what exists and aware of the dependency ordering AWS demands (drain the
-# ECS service before the cluster, release ENIs before the subnets, delete the
-# NAT gateway before detaching the internet gateway, and so on).
+# nothing. Teardown therefore runs `tofu destroy` with the app's infra repo
+# against the environment's state, which is both authoritative about what
+# exists and aware of the dependency ordering AWS demands (drain the ECS
+# service before the cluster, release ENIs before the subnets, delete the NAT
+# gateway before detaching the internet gateway, and so on).
 #
-# This fails safe: if the state is empty or missing, `destroy` is a no-op and
-# nothing is removed.
+# scripts/teardown-destroy-choice.sh decides from the state and the infra
+# repo: no state or an empty one is nothing to destroy; a state with
+# resources but no infra repo is not destroyed — the job fails, the state is
+# kept and the sweep lists what is left. Steps 2–5 run whatever the destroy's
+# outcome once the inputs are valid.
 
 on:
   workflow_call:
@@ -101,6 +105,7 @@ env:
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
   PIN_AWS_CREDENTIALS: &aws-credentials aws-actions/configure-aws-credentials@v6.3.2
   PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@v2.0.2
+  PIN_UPLOAD_ARTIFACT: &upload-artifact actions/upload-artifact@v7.0.2
 
 jobs:
   validate:
@@ -216,17 +221,15 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     outputs:
-      destroy_status:   ${{ steps.destroy.outputs.destroy_status }}
+      destroy_status:   ${{ steps.destroy.outputs.destroy_status || steps.choice.outputs.destroy_status }}
       task_def_status:  ${{ steps.deregister_task_defs.outputs.task_def_status }}
       log_group_status: ${{ steps.cleanup_log_groups.outputs.log_group_status }}
 
     steps:
-      - name: Checkout infrastructure repo
+      - name: Checkout (for helper scripts)
         uses: *checkout
         with:
-          repository: ${{ needs.validate.outputs.infra_repo_full }}
-          path:       infra-repo
-          token:      ${{ secrets.GH_PAT || github.token }}
+          sparse-checkout: scripts
 
       - name: Configure AWS credentials (OIDC)
         uses: *aws-credentials
@@ -234,7 +237,26 @@ jobs:
           role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
           aws-region:     ${{ needs.validate.outputs.aws_region }}
 
+      - name: Check state and infra repo
+        id: choice
+        env:
+          GH_TOKEN:        ${{ secrets.GH_PAT }}
+          APP_NAME:        ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:     ${{ needs.validate.outputs.environment }}
+          INFRA_REPO_FULL: ${{ needs.validate.outputs.infra_repo_full }}
+          AWS_REGION:      ${{ needs.validate.outputs.aws_region }}
+        run: scripts/teardown-destroy-choice.sh aws
+
+      - name: Checkout infrastructure repo
+        if: steps.choice.outputs.run == 'true'
+        uses: *checkout
+        with:
+          repository: ${{ needs.validate.outputs.infra_repo_full }}
+          path:       infra-repo
+          token:      ${{ secrets.GH_PAT }}
+
       - name: Setup OpenTofu
+        if: steps.choice.outputs.run == 'true'
         uses: *setup-opentofu
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
@@ -242,26 +264,22 @@ jobs:
 
       - name: OpenTofu destroy
         id: destroy
+        if: steps.choice.outputs.run == 'true'
         env:
-          APP_NAME:    ${{ needs.validate.outputs.app_name }}
-          ENVIRONMENT: ${{ needs.validate.outputs.environment }}
-          AWS_REGION:  ${{ needs.validate.outputs.aws_region }}
-          MAIN_DOMAIN: ${{ inputs.main_domain || github.event.inputs.main_domain }}
+          APP_NAME:       ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:    ${{ needs.validate.outputs.environment }}
+          AWS_REGION:     ${{ needs.validate.outputs.aws_region }}
+          MAIN_DOMAIN:    ${{ inputs.main_domain || github.event.inputs.main_domain }}
+          TFSTATE_BUCKET: ${{ steps.choice.outputs.tfstate_bucket }}
         run: |
           set -euo pipefail
 
           DIR="infra-repo/terraform/environments/${ENVIRONMENT}"
           if [[ ! -d "$DIR" ]]; then
             echo "::error::environment directory '${ENVIRONMENT}' not found in the infra repo — cannot destroy safely"
+            echo "destroy_status=Failed (environment directory not found)" >> "$GITHUB_OUTPUT"
             exit 1
           fi
-
-          # Must match the formula in scripts/bootstrap-tfstate-aws.sh exactly.
-          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          APP_SHORT=$(echo "$APP_NAME" | tr '[:upper:]' '[:lower:]' | tr -d '_' | cut -c1-20)
-          ACCT_SHORT=$(echo "$ACCOUNT_ID" | cut -c1-8)
-          TFSTATE_BUCKET="tf-state-${APP_SHORT}-${ACCT_SHORT}"
-          echo "State bucket: ${TFSTATE_BUCKET}, key: ${ENVIRONMENT}/terraform.tfstate"
 
           cd "$DIR"
 
@@ -303,8 +321,11 @@ jobs:
           fi
           echo "destroy_status=Destroyed (${STATE_COUNT} resources)" >> "$GITHUB_OUTPUT"
 
+      # The by-name cleanups below would break an environment that is still
+      # running, so they are skipped when destroy could not run.
       - name: Deregister orphaned ECS task definition revisions
         id: deregister_task_defs
+        if: steps.choice.outputs.skipped_with_state != 'true'
         env:
           APP_NAME:    ${{ needs.validate.outputs.app_name }}
           ENVIRONMENT: ${{ needs.validate.outputs.environment }}
@@ -390,6 +411,7 @@ jobs:
 
       - name: Delete CloudWatch log groups that survive the destroy
         id: cleanup_log_groups
+        if: steps.choice.outputs.skipped_with_state != 'true'
         env:
           APP_NAME:    ${{ needs.validate.outputs.app_name }}
           ENVIRONMENT: ${{ needs.validate.outputs.environment }}
@@ -443,10 +465,64 @@ jobs:
             echo "log_group_status=Deleted ${DISTINCT} group(s)" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Fail when the state still lists resources
+        if: steps.choice.outputs.skipped_with_state == 'true'
+        env:
+          INFRA_REPO_FULL: ${{ needs.validate.outputs.infra_repo_full }}
+          STATE_RESOURCES: ${{ steps.choice.outputs.state_resources }}
+        run: |
+          echo "::error::Not destroyed: the state lists ${STATE_RESOURCES} resources and the infra repo '${INFRA_REPO_FULL}' is gone. See the sweep report for what is left."
+          exit 1
+
+  # Reports what is left of the environment, using the resource group's tag
+  # query. It never deletes anything.
+  sweep:
+    name: Sweep leftovers
+    needs: [validate, destroy]
+    if: ${{ always() && needs.validate.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      leftovers: ${{ steps.report.outputs.leftovers }}
+    steps:
+      - name: Checkout (for helper scripts)
+        uses: *checkout
+        with:
+          sparse-checkout: scripts
+
+      - name: Configure AWS credentials (OIDC)
+        uses: *aws-credentials
+        with:
+          role-to-assume: ${{ needs.validate.outputs.aws_role_arn }}
+          aws-region:     ${{ needs.validate.outputs.aws_region }}
+
+      - name: List what is left
+        id: report
+        env:
+          CLOUD:          AWS
+          APP_NAME:       ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:    ${{ needs.validate.outputs.environment }}
+          AWS_REGION:     ${{ needs.validate.outputs.aws_region }}
+          DESTROY_STATUS: ${{ needs.destroy.outputs.destroy_status || format('Unknown (destroy job {0})', needs.destroy.result) }}
+        run: |
+          set -euo pipefail
+          mkdir -p teardown
+          scripts/teardown-sweep-aws.sh > teardown/sweep-aws.json
+          scripts/teardown-report.sh teardown/sweep-aws.json > "teardown/teardown-report-${ENVIRONMENT}.md"
+          cat "teardown/teardown-report-${ENVIRONMENT}.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload teardown report
+        if: always()
+        uses: *upload-artifact
+        with:
+          name: teardown-report-${{ needs.validate.outputs.environment }}
+          path: teardown/
+          if-no-files-found: ignore
+
   # The group object only becomes safe to remove once its resources are gone.
   delete-rg:
     name: Delete AWS resource group
-    needs: [validate, destroy]
+    needs: [validate, destroy, sweep]
+    if: ${{ always() && needs.validate.result == 'success' }}
     uses: ./.github/workflows/delete-resource-group-aws.yml
     with:
       resource_group_name: ${{ needs.validate.outputs.resource_group_name }}
@@ -455,7 +531,8 @@ jobs:
 
   cleanup-github-and-oidc:
     name: Cleanup GitHub environment and OIDC
-    needs: [validate, destroy, delete-rg]
+    needs: [validate, destroy, sweep, delete-rg]
+    if: ${{ always() && needs.validate.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (for helper scripts)
@@ -580,6 +657,7 @@ jobs:
           TASK_DEF_STATUS:  ${{ needs.destroy.outputs.task_def_status }}
           LOG_GROUP_STATUS: ${{ needs.destroy.outputs.log_group_status }}
           RG_STATUS:        ${{ needs.delete-rg.outputs.resource_group_status }}
+          LEFTOVERS:        ${{ needs.sweep.outputs.leftovers }}
         run: |
           {
             echo "## Delete App Resources (AWS)"
@@ -589,6 +667,7 @@ jobs:
             echo "- Terraform destroy: ${DESTROY_STATUS:-Unknown}"
             echo "- ECS task definition cleanup: ${TASK_DEF_STATUS:-Unknown}"
             echo "- CloudWatch log group cleanup: ${LOG_GROUP_STATUS:-Unknown}"
+            echo "- Sweep: ${LEFTOVERS:-Unknown} resource(s) left (see the Sweep leftovers summary and the teardown-report artifact)"
             echo "- Resource group: $RESOURCE_GROUP"
             echo "- Resource group delete status: ${RG_STATUS:-Unknown}"
             echo "- GitHub environment cleanup: executed (environment and its variables; repository untouched)"

@@ -6,16 +6,20 @@ name: Azure - Delete Application Resources (Single Environment)
 #      which deletes in dependency order and also reaches what lives outside
 #      the resource group (app registrations, access policies on other vaults,
 #      DNS records in another zone's group)
-#   2. delete the resource group, sweeping whatever destroy left inside it
+#   2. list what destroy left in the resource group, then delete the group
 #   3. remove the state blob, the GitHub Environment, the OIDC federated
 #      credential, and any app registration or public DNS record of the
 #      custom hostname destroy did not remove
+#   4. report what is left outside the group (the sweep never deletes)
 #
 # The application REPOSITORY is never deleted — only the Environment inside it.
 #
-# The sweep runs even when destroy fails, so the group is still removed; the
-# run then ends failed and the state blob is kept, because it lists resources
-# that may remain outside the group.
+# scripts/teardown-destroy-choice.sh decides from the state and the infra
+# repo: no state or an empty one is nothing to destroy; a state with
+# resources but no infra repo is not destroyed. Steps 2–4 run whatever the
+# destroy's outcome once the inputs are valid; when destroy failed or was
+# skipped, the run ends failed and the state blob is kept, because it lists
+# resources that may remain outside the group.
 
 on:
   workflow_call:
@@ -133,6 +137,7 @@ env:
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
   PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.0
   PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@v2.0.2
+  PIN_UPLOAD_ARTIFACT: &upload-artifact actions/upload-artifact@v7.0.2
 
 jobs:
   validate:
@@ -285,7 +290,7 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     outputs:
-      destroy_status: ${{ steps.destroy.outputs.destroy_status || steps.preflight.outputs.destroy_status }}
+      destroy_status: ${{ steps.destroy.outputs.destroy_status || steps.choice.outputs.destroy_status }}
     env:
       ARM_USE_OIDC:        "true"
       ARM_USE_AZUREAD:     "true"
@@ -301,51 +306,23 @@ jobs:
           subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}
           client-id:       ${{ needs.validate.outputs.azure_client_id }}
 
-      # Nothing to destroy without a state backend (never provisioned, or the
-      # tfstate group is already gone). Without the infra repo destroy cannot
-      # run; the sweep still deletes the group's contents.
-      - name: Check state backend and infra repo
-        id: preflight
+      - name: Checkout (for helper scripts)
+        uses: *checkout
+        with:
+          sparse-checkout: scripts
+
+      - name: Check state and infra repo
+        id: choice
         env:
           GH_TOKEN:        ${{ secrets.GH_PAT }}
           APP_NAME:        ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:     ${{ needs.validate.outputs.environment }}
           INFRA_REPO_FULL: ${{ needs.validate.outputs.infra_repo_full }}
           SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
-        run: |
-          set -euo pipefail
-
-          # Must match the formula in scripts/bootstrap-tfstate-azure.sh exactly.
-          APP_SHORT=$(echo "$APP_NAME"        | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-12)
-          SUB_SHORT=$(echo "$SUBSCRIPTION_ID" | tr -d '-'                              | cut -c1-8)
-          STORAGE_ACCOUNT="sttf${APP_SHORT}${SUB_SHORT}"
-          echo "storage_account=$STORAGE_ACCOUNT" >> "$GITHUB_OUTPUT"
-
-          if ! az storage account show --name "$STORAGE_ACCOUNT" --resource-group "rg-${APP_NAME}-tfstate" \
-                 --query id --output none 2>/tmp/sa-err.txt; then
-            if grep -qiE "ResourceNotFound|ResourceGroupNotFound|could not be found|not found" /tmp/sa-err.txt; then
-              echo "No state backend '${STORAGE_ACCOUNT}' — nothing to destroy."
-              { echo "run=false"; echo "destroy_status=Nothing to destroy (no state backend)"; } >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            cat /tmp/sa-err.txt >&2
-            echo "::error::Could not query the state backend '${STORAGE_ACCOUNT}'"
-            exit 1
-          fi
-
-          if ! OUT=$(gh api "repos/${INFRA_REPO_FULL}" --silent 2>&1); then
-            if grep -q "HTTP 404" <<<"$OUT"; then
-              echo "::warning::Infra repo '${INFRA_REPO_FULL}' not found — destroy skipped. The resource group sweep still runs; resources outside the group (app registrations, DNS records, access policies on other vaults) may remain."
-              { echo "run=false"; echo "destroy_status=Skipped (infra repo not found)"; } >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "$OUT" >&2
-            echo "::error::Could not query the infra repo '${INFRA_REPO_FULL}'"
-            exit 1
-          fi
-          echo "run=true" >> "$GITHUB_OUTPUT"
+        run: scripts/teardown-destroy-choice.sh azure
 
       - name: Checkout infrastructure repo
-        if: steps.preflight.outputs.run == 'true'
+        if: steps.choice.outputs.run == 'true'
         uses: *checkout
         with:
           repository: ${{ needs.validate.outputs.infra_repo_full }}
@@ -353,7 +330,7 @@ jobs:
           token:      ${{ secrets.GH_PAT }}
 
       - name: Setup OpenTofu
-        if: steps.preflight.outputs.run == 'true'
+        if: steps.choice.outputs.run == 'true'
         uses: *setup-opentofu
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
@@ -361,13 +338,13 @@ jobs:
 
       - name: OpenTofu destroy
         id: destroy
-        if: steps.preflight.outputs.run == 'true'
+        if: steps.choice.outputs.run == 'true'
         env:
           APP_NAME:        ${{ needs.validate.outputs.app_name }}
           ENVIRONMENT:     ${{ needs.validate.outputs.environment }}
           AZURE_REGION:    ${{ needs.validate.outputs.azure_region }}
           SUBSCRIPTION_ID: ${{ needs.validate.outputs.azure_subscription_id }}
-          STORAGE_ACCOUNT: ${{ steps.preflight.outputs.storage_account }}
+          STORAGE_ACCOUNT: ${{ steps.choice.outputs.storage_account }}
           MAIN_DOMAIN:     ${{ needs.validate.outputs.main_domain }}
           DNS_ZONE_RG:     ${{ needs.validate.outputs.dns_zone_resource_group_name }}
         run: |
@@ -447,9 +424,52 @@ jobs:
           fi
           echo "destroy_status=Destroyed (${STATE_COUNT} resources)" >> "$GITHUB_OUTPUT"
 
+      - name: Fail when the state still lists resources
+        if: steps.choice.outputs.skipped_with_state == 'true'
+        env:
+          INFRA_REPO_FULL: ${{ needs.validate.outputs.infra_repo_full }}
+          STATE_RESOURCES: ${{ steps.choice.outputs.state_resources }}
+        run: |
+          echo "::error::Not destroyed: the state lists ${STATE_RESOURCES} resources and the infra repo '${INFRA_REPO_FULL}' is gone. The resource group is still deleted; see the sweep report for what is left outside it."
+          exit 1
+
+  # The record of what destroy missed inside the group, taken before the group
+  # is deleted, and the group's managed identities, whose grants outside the
+  # group the final sweep looks for.
+  sweep-group:
+    name: Sweep resource group
+    needs: [validate, destroy]
+    if: ${{ always() && needs.validate.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      sweep: ${{ steps.sweep.outputs.sweep }}
+    steps:
+      - name: Checkout (for helper scripts)
+        uses: *checkout
+        with:
+          sparse-checkout: scripts
+
+      - name: Azure login (OIDC)
+        uses: *azure-login
+        with:
+          tenant-id:       ${{ needs.validate.outputs.azure_tenant_id }}
+          subscription-id: ${{ needs.validate.outputs.azure_subscription_id }}
+          client-id:       ${{ needs.validate.outputs.azure_client_id }}
+
+      - name: List the group's resources
+        id: sweep
+        env:
+          APP_NAME:    ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT: ${{ needs.validate.outputs.environment }}
+        run: |
+          set -euo pipefail
+          SWEEP=$(scripts/teardown-sweep-azure.sh group)
+          jq -r '.sections[0] | "\(.items | length) resource(s) in the group\(if .error != "" then "; listing failed: \(.error)" else "" end)"' <<<"$SWEEP"
+          echo "sweep=$(jq -c . <<<"$SWEEP")" >> "$GITHUB_OUTPUT"
+
   delete-rg:
     name: Delete Azure resource group
-    needs: [validate, destroy]
+    needs: [validate, destroy, sweep-group]
     if: ${{ always() && needs.validate.result == 'success' }}
     uses: ./.github/workflows/delete-resource-group.yml
     with:
@@ -461,8 +481,8 @@ jobs:
 
   cleanup-github-and-oidc:
     name: Cleanup GitHub environment and OIDC
-    needs: [validate, destroy, delete-rg]
-    if: ${{ always() && needs.validate.result == 'success' && needs.delete-rg.result == 'success' }}
+    needs: [validate, destroy, sweep-group, delete-rg]
+    if: ${{ always() && needs.validate.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (for helper scripts)
@@ -666,6 +686,7 @@ jobs:
             fi
             ZONE_RG="$ZONE_RGS"
           fi
+          echo "zone_rg=$ZONE_RG" >> "$GITHUB_OUTPUT"
 
           REMOVED=()
           ERRORS=0
@@ -715,6 +736,48 @@ jobs:
           [[ "$ERRORS" -gt 0 ]] && STATUS="${STATUS}; ${ERRORS} error(s), see log"
           finish "$STATUS"
 
+      # Lists what is left outside the group and renders the sweep report,
+      # with the group's contents listed before its deletion.
+      - name: Sweep leftovers
+        id: sweep
+        if: always()
+        env:
+          CLOUD:          Azure
+          APP_NAME:       ${{ needs.validate.outputs.app_name }}
+          ENVIRONMENT:    ${{ needs.validate.outputs.environment }}
+          MAIN_DOMAIN:    ${{ needs.validate.outputs.main_domain }}
+          DNS_ZONE_RG:    ${{ steps.dns_records.outputs.zone_rg || needs.validate.outputs.dns_zone_resource_group_name }}
+          GROUP_SWEEP:    ${{ needs.sweep-group.outputs.sweep }}
+          RG_RESULT:      ${{ needs.delete-rg.result }}
+          DESTROY_STATUS: ${{ needs.destroy.outputs.destroy_status || format('Unknown (destroy job {0})', needs.destroy.result) }}
+        run: |
+          set -euo pipefail
+          mkdir -p teardown
+          if [[ -n "$GROUP_SWEEP" ]]; then
+            # The group's contents remain when its deletion did not succeed.
+            jq --arg rg "$RG_RESULT" '
+              if $rg == "success" then . else .sections[].leftover = true
+                | .sections[].note += " The group deletion did not succeed (\($rg)): they are still there." end
+            ' <<<"$GROUP_SWEEP" > teardown/sweep-azure-group.json
+          else
+            jq -n '{sections: [{title: "Resources in the resource group", leftover: true,
+                     error: "the group was not listed (Sweep resource group job did not finish)", items: []}], notes: []}' \
+              > teardown/sweep-azure-group.json
+          fi
+          PRINCIPALS_JSON=$(jq -c '.principals // []' teardown/sweep-azure-group.json) \
+            scripts/teardown-sweep-azure.sh outside > teardown/sweep-azure-outside.json
+          scripts/teardown-report.sh teardown/sweep-azure-group.json teardown/sweep-azure-outside.json \
+            > "teardown/teardown-report-${ENVIRONMENT}.md"
+          cat "teardown/teardown-report-${ENVIRONMENT}.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload teardown report
+        if: always()
+        uses: *upload-artifact
+        with:
+          name: teardown-report-${{ needs.validate.outputs.environment }}
+          path: teardown/
+          if-no-files-found: ignore
+
       - name: Summary
         if: always()
         env:
@@ -727,6 +790,7 @@ jobs:
           APP_REGS_STATUS: ${{ steps.app_regs.outputs.app_registrations_status }}
           MAIN_DOMAIN:     ${{ needs.validate.outputs.main_domain }}
           DNS_STATUS:      ${{ steps.dns_records.outputs.dns_records_status }}
+          LEFTOVERS:       ${{ steps.sweep.outputs.leftovers }}
         run: |
           {
             echo "## Delete App Resource Group"
@@ -745,4 +809,5 @@ jobs:
             else
               echo "- Public DNS records: not applicable (no \`main_domain\`)"
             fi
+            echo "- Sweep: ${LEFTOVERS:-Unknown} resource(s) left (see the teardown sweep above and the teardown-report artifact)"
           } >> "$GITHUB_STEP_SUMMARY"
