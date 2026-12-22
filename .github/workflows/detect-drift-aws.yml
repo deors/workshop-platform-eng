@@ -394,12 +394,28 @@ jobs:
           #    A "tag-only" update is one whose sole differing top-level
           #    attribute is `tags` (or `tags_all`, which the AWS provider
           #    computes from provider default_tags + resource tags).
+          #
+          #    An `aws_ecs_service` update whose only changed attribute is
+          #    `task_definition` is left out: the application's deploy pipeline
+          #    owns it.
+          cat > /tmp/drift-defs.jq <<'JQEOF'
+          def changed_attrs:
+            (.change.before // {}) as $b | (.change.after // {}) as $a
+            | (($b|keys) + ($a|keys) | unique) | map(select($b[.] != $a[.]));
+          def deployed_task_definition_only:
+            .type == "aws_ecs_service" and .change.actions == ["update"]
+            and changed_attrs == ["task_definition"];
+          def drift_entries:
+            [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ];
+          def reported_drift:
+            [ drift_entries[] | select(deployed_task_definition_only | not) ];
+          JQEOF
           cat > /tmp/drift.jq <<'JQEOF'
           def addr_list($items):
             ($items | map("    - `\(.)`") | join("\n"));
           def is_tag_only($changed):
             ($changed | length) > 0 and ($changed | all(. == "tags" or . == "tags_all"));
-          [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ] as $d
+          reported_drift as $d
           | ( [ $d[] | select(.change.actions == ["create"]) | .address ] ) as $created
           | ( [ $d[] | select(.change.actions == ["delete"]) | .address ] ) as $deleted
           | ( [ $d[] | select((.change.actions|sort) == ["create","delete"]) | .address ] ) as $replaced
@@ -421,7 +437,7 @@ jobs:
           cat > /tmp/drift-counts.jq <<'JQEOF'
           def is_tag_only($changed):
             ($changed | length) > 0 and ($changed | all(. == "tags" or . == "tags_all"));
-          [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ] as $d
+          reported_drift as $d
           | ( [ $d[] | select(.change.actions == ["create"]) ] | length ) as $created
           | ( [ $d[] | select(.change.actions == ["delete"]) ] | length ) as $deleted
           | ( [ $d[] | select((.change.actions|sort) == ["create","delete"]) ] | length ) as $replaced
@@ -432,6 +448,13 @@ jobs:
           | ( [ $updchanges[] | select(is_tag_only(.) | not) ] | length ) as $modified
           | "\($created) \($deleted) \($replaced) \($modified) \($tagonly)"
           JQEOF
+          cat > /tmp/drift-ignored-only.jq <<'JQEOF'
+          (drift_entries | length > 0) and (reported_drift | length == 0)
+          and ([ .output_changes[]? | select((.actions // []) != ["no-op"]) ] | length == 0)
+          JQEOF
+          for f in drift drift-counts drift-ignored-only; do
+            cat /tmp/drift-defs.jq "/tmp/${f}.jq" > "/tmp/${f}.full.jq"
+          done
 
           # Collected terraform/aws outputs are uploaded as a workflow artifact.
           ARTIFACT_ROOT="${GITHUB_WORKSPACE:-$PWD}/drift-artifacts"
@@ -600,13 +623,18 @@ jobs:
                   SUMMARY+="- \`${env}\` — ✅ no drift (state matches AWS)"$'\n'
                   ;;
                 2)
+                  if [[ -s "${DIR}/plan.json" ]] \
+                     && [[ "$(jq -r -f /tmp/drift-ignored-only.full.jq "${DIR}/plan.json" 2>/dev/null)" == "true" ]]; then
+                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches AWS; ignored: deployed task definition)"$'\n'
+                    continue
+                  fi
                   # Build the structured breakdown from the plan JSON. Fall back
                   # to the raw log if the JSON is missing or cannot be parsed.
                   DRIFT_MD=""
                   COUNTS=""
                   if [[ -s "${DIR}/plan.json" ]]; then
-                    DRIFT_MD=$(jq -r -f /tmp/drift.jq "${DIR}/plan.json" 2>/dev/null)
-                    COUNTS=$(jq -r -f /tmp/drift-counts.jq "${DIR}/plan.json" 2>/dev/null)
+                    DRIFT_MD=$(jq -r -f /tmp/drift.full.jq "${DIR}/plan.json" 2>/dev/null)
+                    COUNTS=$(jq -r -f /tmp/drift-counts.full.jq "${DIR}/plan.json" 2>/dev/null)
                   fi
                   if [[ -n "$COUNTS" ]]; then
                     read -r C_ADD C_DEL C_REP C_MOD C_TAG <<<"$COUNTS"

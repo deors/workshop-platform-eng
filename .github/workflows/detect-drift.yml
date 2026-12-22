@@ -429,9 +429,12 @@ jobs:
           #    A "tag-only" update is one whose sole differing top-level
           #    attribute is `tags`.
           #
-          #    An `acme_certificate` update whose changed attributes are all
-          #    `renewal_info_*` is left out: those are renewal hints the
-          #    certificate authority returns on every read, not Azure state.
+          #    Left out as not drift:
+          #    - an `acme_certificate` update whose changed attributes are all
+          #      `renewal_info_*`: renewal hints the certificate authority
+          #      returns on every read, not Azure state;
+          #    - a web app or slot update whose changed paths are all the
+          #      container image, which the application's deploy pipeline owns.
           cat > /tmp/drift-defs.jq <<'JQEOF'
           def changed_attrs:
             (.change.before // {}) as $b | (.change.after // {}) as $a
@@ -439,10 +442,23 @@ jobs:
           def renewal_hints_only:
             .type == "acme_certificate" and .change.actions == ["update"]
             and (changed_attrs | length > 0 and all(test("^renewal_info_")));
+          def changed_paths:
+            (.change.before // {}) as $b | (.change.after // {}) as $a
+            | [ $b, $a | paths(scalars or ((type == "array" or type == "object") and length == 0)) ]
+            | unique | map(. as $p | select(($b | getpath($p)?) != ($a | getpath($p)?)));
+          def deployed_image_only:
+            [ ["app_settings", "IMAGE_TAG"],
+              ["site_config", 0, "application_stack", 0, "docker_image_name"],
+              ["site_config", 0, "linux_fx_version"] ] as $owned
+            | (.type == "azurerm_linux_web_app" or .type == "azurerm_linux_web_app_slot")
+            and .change.actions == ["update"]
+            and (changed_paths | length > 0 and all(. as $p | any($owned[]; . == $p)));
+          def ignored_drift:
+            renewal_hints_only or deployed_image_only;
           def drift_entries:
             [ .resource_drift[]? | select((.change.actions // []) != ["no-op"]) ];
           def reported_drift:
-            [ drift_entries[] | select(renewal_hints_only | not) ];
+            [ drift_entries[] | select(ignored_drift | not) ];
           JQEOF
           cat > /tmp/drift.jq <<'JQEOF'
           def addr_list($items):
@@ -478,11 +494,11 @@ jobs:
           | ( [ $updchanges[] | select(. != ["tags"]) ] | length ) as $modified
           | "\($created) \($deleted) \($replaced) \($modified) \($tagonly)"
           JQEOF
-          cat > /tmp/drift-hints-only.jq <<'JQEOF'
+          cat > /tmp/drift-ignored-only.jq <<'JQEOF'
           (drift_entries | length > 0) and (reported_drift | length == 0)
           and ([ .output_changes[]? | select((.actions // []) != ["no-op"]) ] | length == 0)
           JQEOF
-          for f in drift drift-counts drift-hints-only; do
+          for f in drift drift-counts drift-ignored-only; do
             cat /tmp/drift-defs.jq "/tmp/${f}.jq" > "/tmp/${f}.full.jq"
           done
 
@@ -645,8 +661,8 @@ jobs:
                   ;;
                 2)
                   if [[ -s "${DIR}/plan.json" ]] \
-                     && [[ "$(jq -r -f /tmp/drift-hints-only.full.jq "${DIR}/plan.json" 2>/dev/null)" == "true" ]]; then
-                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches Azure; certificate renewal hints ignored)"$'\n'
+                     && [[ "$(jq -r -f /tmp/drift-ignored-only.full.jq "${DIR}/plan.json" 2>/dev/null)" == "true" ]]; then
+                    SUMMARY+="- \`${env}\` — ✅ no drift (state matches Azure; ignored: certificate renewal hints, deployed image)"$'\n'
                     continue
                   fi
                   # Build the structured breakdown from the plan JSON. Fall back
