@@ -185,7 +185,9 @@ sweeps ignore a change limited to the deployed image:
 
 - Azure: `app_settings.IMAGE_TAG`, `site_config[0].application_stack[0].docker_image_name`
   and `site_config[0].linux_fx_version` on the web app and its staging slot.
-- AWS: `task_definition` on the ECS service.
+- AWS: `task_definition` on the ECS service, and the target group in its
+  `load_balancer` block when a blue/green release switches it between the
+  environment's own blue and green target groups.
 
 An environment with only such a change is reported as no drift. Any other
 change to the same resource is still reported, together with the image
