@@ -105,13 +105,17 @@ holds no registry credentials and never uses its own GitHub token for this.
 The detail line quotes the registry's answer.
 
 - **`not found — the registry has no such repository, tag or digest`**: the
-  registry is readable anonymously and the reference does not exist. Fix the
-  image name or tag.
+  reference does not exist, with or without registry credentials on the run.
+  On GHCR this also covers a repository that is not visible anonymously: GHCR
+  denies the anonymous token (403) for a missing repository, but answers 401
+  for a private package. Fix the image name or tag.
 - **`not pullable anonymously and the run has no registry credentials`**: the
   image is private (or, on registries that answer both cases alike, does not
   exist). Pass the run's registry credentials, or fix the image reference.
 - **Warning `requires authentication, so preflight could not verify that it
-  exists`**: the image is private and the run has registry credentials. The
+  exists`**: the image is private and the run has registry credentials. On
+  registries that answer a private and a missing image alike (Docker Hub, for
+  example), a mistyped reference also lands here. The
   run continues; the first deploy pulls with those credentials and its verify
   step confirms the pull. If the app then fails to pull, see the
   unauthorized-pull entries under *Cloud integration and login*.
@@ -543,9 +547,9 @@ could not authenticate the pull. Check, in order:
    once before digging further.
 
 A 404 from the registry is a different problem: the image or tag does not
-exist. Preflight catches that for public images only; a private image cannot
-be checked anonymously, so a mistyped name or tag also surfaces here — check
-the image reference as well.
+exist. Preflight catches a missing GHCR repository and a missing tag of a
+public image; a tag of a private image cannot be checked anonymously, so a
+mistyped tag also surfaces here — check the image reference as well.
 
 ### AWS — tasks stop with `CannotPullContainerError` (401 / 403 from the registry)
 
@@ -566,9 +570,9 @@ private repository) and ECS could not authenticate the pull. Check, in order:
    KMS key additionally needs `registry_credentials_kms_key_arn`.
 
 A 404 from the registry is a different problem: the image or tag does not
-exist. Preflight catches that for public images only; a private image cannot
-be checked anonymously, so a mistyped name or tag also surfaces here — check
-the image reference as well.
+exist. Preflight catches a missing GHCR repository and a missing tag of a
+public image; a tag of a private image cannot be checked anonymously, so a
+mistyped tag also surfaces here — check the image reference as well.
 
 ### AWS — `Not authorized to perform sts:AssumeRoleWithWebIdentity`
 
