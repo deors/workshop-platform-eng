@@ -412,6 +412,29 @@ group is still deleted; re-run the failed jobs once access works.
 deleted before the teardown; the group is still deleted, but resources outside
 it are not. Delete repositories only after the teardown has finished.
 
+### Azure — apply fails with `already exists` on a custom hostname DNS record
+
+```text
+Error: A resource with the ID ".../dnsZones/<domain>/CNAME/<app>.<env>" already exists -
+to be managed via Terraform this resource needs to be imported into the State.
+```
+
+(or the same for `TXT/asuid.<app>.<env>`). The public zone of `main_domain`
+already holds a record with the name this environment needs, and the
+platform didn't create it for this application and environment: it was made
+by hand, by another tool, or left by an earlier application with the same
+name whose teardown did not remove it. Provisioning never takes over
+such a record. Find out who owns it:
+
+```bash
+az network dns record-set list -g <zone-rg> -z <domain> \
+  --query "[?contains(name, '<app>.<env>')].{name:name, type:type, metadata:metadata}" -o table
+```
+
+If it is a leftover of this application, delete it and re-run the
+provisioning workflow. Otherwise choose another application name or root
+domain.
+
 ### Azure — custom hostname records remain in the public DNS zone after teardown
 
 The public zone of `main_domain` lives in its own resource group, so deleting
@@ -436,9 +459,12 @@ az network dns record-set txt   delete -g <zone-rg> -z <domain> -n asuid.<app>.<
 az network dns record-set cname delete -g <zone-rg> -z <domain> -n <app>.<env> --yes
 ```
 
-A record whose metadata names another app or environment is left in place
-with a warning: it was not created by this environment's template, so check
-who owns it before deleting it.
+A record with one of those names that is not tagged for this application and
+environment is not part of the teardown: the step leaves it in place, logs
+only that it is not managed by this application, and does not count it as an
+error. When nothing was removed, the summary reads `none left in zone for
+this application`. An error in the summary means a record of this
+application could not be read or deleted; the log names it.
 
 After a full teardown, no record whose name ends in `<app>.dev`,
 `<app>.staging` or `<app>.prod` should remain in the zone.
