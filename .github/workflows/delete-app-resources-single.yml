@@ -684,8 +684,7 @@ jobs:
               app=$(jq -r '.metadata.app // ""' <<<"$json")
               env=$(jq -r '.metadata.environment // ""' <<<"$json")
               if [[ "$app" != "$APP_NAME" || "$env" != "$TARGET_ENV" ]]; then
-                echo "::warning::${label} record '${name}' is not tagged app=${APP_NAME}, environment=${TARGET_ENV} — left in place"
-                ERRORS=$((ERRORS + 1))
+                echo "${label} ${name} is not managed by this application — left in place"
                 return 0
               fi
             fi
@@ -706,8 +705,10 @@ jobs:
           delete_record txt   "asuid.${RECORD}"         true
           delete_record txt   "_acme-challenge.${RECORD}" false
 
-          if [[ ${#REMOVED[@]} -eq 0 ]]; then
-            STATUS="none left in zone ${MAIN_DOMAIN}"
+          if [[ ${#REMOVED[@]} -eq 0 && "$ERRORS" -eq 0 ]]; then
+            STATUS="none left in zone for this application"
+          elif [[ ${#REMOVED[@]} -eq 0 ]]; then
+            STATUS="not all removed from zone ${MAIN_DOMAIN}"
           else
             STATUS="removed from zone ${MAIN_DOMAIN}: $(IFS=','; echo "${REMOVED[*]}" | sed 's/,/, /g')"
           fi
