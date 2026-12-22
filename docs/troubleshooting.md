@@ -173,6 +173,20 @@ reads. The sweep ignores a change limited to them and reports the environment
 as no drift, noting that the hints were ignored; any other change to the
 certificate is still reported.
 
+The container image belongs to the application's deploy pipeline once the
+first CI run has deployed it: the template's image only exists so the service
+can be created and its health checked. Every deploy changes it, and the
+templates' `ignore_changes` has no effect on a refresh-only plan, so both
+sweeps ignore a change limited to the deployed image:
+
+- Azure: `app_settings.IMAGE_TAG`, `site_config[0].application_stack[0].docker_image_name`
+  and `site_config[0].linux_fx_version` on the web app and its staging slot.
+- AWS: `task_definition` on the ECS service.
+
+An environment with only such a change is reported as no drift. Any other
+change to the same resource is still reported, together with the image
+attributes; the plan JSON in the run's artifact keeps the full diff.
+
 ### Environments exist but OIDC still fails
 
 Check the environment **name** matches exactly — the OIDC subject is
