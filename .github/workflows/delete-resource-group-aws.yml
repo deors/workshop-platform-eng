@@ -14,7 +14,8 @@ name: AWS - Delete Resource Group
 #
 # The actual teardown lives in delete-app-resources-single-aws.yml, which runs
 # `tofu destroy` against the recorded state. This workflow is called
-# AFTERWARDS to clear away the now-empty group object.
+# AFTERWARDS to clear away the group object, once the teardown's sweep has
+# listed whatever the group's query still matches.
 
 on:
   workflow_call:

@@ -775,6 +775,23 @@ clear error: partial configuration is a mistake, and silence would hide it.
 
 ---
 
+## Tearing down an application
+
+`delete-app-resources-single.yml` tears down one environment and `delete-app-resources-all.yml` tears down
+every environment, then the state backend. Each environment's teardown runs
+`tofu destroy` with the application's infrastructure repository, then
+removes the GitHub Environment and the OIDC access, and ends with a sweep
+report of anything left. The resource group `rg-<app>-<env>` is deleted after the destroy, which
+removes whatever the destroy left inside it.
+
+Delete the application's repositories only after the teardown has finished.
+Without the infrastructure repository the destroy is skipped. See
+[Troubleshooting](troubleshooting.md#both-clouds--teardown-destroy-skipped-infra-repo-not-found-n-resources-in-state)
+for what happens then, and for
+[how to read the sweep report](troubleshooting.md#both-clouds--reading-the-teardown-sweep-report).
+
+---
+
 ## Troubleshooting
 
 Azure identity/login failures (`AADSTS70021`, `Insufficient privileges`) and

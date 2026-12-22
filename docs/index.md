@@ -234,6 +234,10 @@ operator                ┌─────────────────�
 │   ├── start-first-ci.sh                    # Enable Actions on a new app repo and dispatch its first CI run (cloud-agnostic)
 │   ├── tag-app-resources-azure.sh           # Merge an arbitrary tag set onto all app resources
 │   ├── tag-app-resources-aws.sh             # Same, via the Resource Groups Tagging API
+│   ├── teardown-destroy-choice.sh           # Teardown: destroy or skip, from the state and the infra repo (cloud as argument)
+│   ├── teardown-report.sh                   # Teardown sweep report, from the sweep scripts' JSON (cloud-agnostic)
+│   ├── teardown-sweep-azure.sh              # Teardown sweep: resource group contents, then what is left outside it
+│   ├── teardown-sweep-aws.sh                # Teardown sweep: the resource group's tag query and the environment's IAM roles
 │   ├── trigger-provision-azure.sh           # CLI wrapper around repository_dispatch
 │   ├── trigger-provision-aws.sh             # Same, for the AWS workflow
 │   ├── watch-first-ci.sh                    # Watch the first CI run of a new app repo, rerunning it once if the Actions policy had not applied yet (cloud-agnostic)
