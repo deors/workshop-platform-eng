@@ -6,9 +6,9 @@
 #   2. its pinned ref (when provided) resolves to a commit
 #   3. the application template repo and ref, likewise (when provided)
 #   4. the container image, checked anonymously against its registry: a
-#      missing tag fails, and so does a private image on a run without
-#      registry credentials; with credentials, a private image cannot be
-#      verified and is reported as a warning
+#      missing image or tag fails, and so does a private image on a run
+#      without registry credentials; with credentials, a private image cannot
+#      be verified and is reported as a warning
 #   5. on runs with an application phase, the platform's NVD_API_KEY secret
 #      is configured: it is copied to the new application repository, whose
 #      first CI run cannot download the vulnerability data without it
@@ -89,9 +89,11 @@ fi
 # token when the registry asks for one, then GET the manifest) so the HTTP
 # status tells "tag missing" from "authentication required".
 # Anonymous answers differ per registry: GHCR refuses the token with 401
-# UNAUTHORIZED for a private package and 403 DENIED for a missing one; Docker
-# Hub answers 401 on the manifest for both; MCR needs no token and answers 404.
-# Sets PROBE (found | not_found | auth_required | error) and PROBE_SAID.
+# UNAUTHORIZED for a private package and 403 DENIED for a missing one, so a
+# GHCR 403 is reported as not found; Docker Hub answers 401 on the manifest for
+# both; MCR needs no token and answers 404.
+# Sets PROBE (found | not_found | auth_required | error), PROBE_SAID and
+# PROBE_HINT (why a refusal reads as not found, or empty).
 MANIFEST_ACCEPT='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 
 registry_said () {  # $1 = response body file; prints "CODE: message" or nothing
@@ -100,7 +102,7 @@ registry_said () {  # $1 = response body file; prints "CODE: message" or nothing
 
 probe_manifest () {
   local host="$1" repo="$2" ref="$3" api="$1" body hdrs code www realm service token tcode
-  PROBE=error; PROBE_SAID=""
+  PROBE=error; PROBE_SAID=""; PROBE_HINT=""
   case "${host}" in
     docker.io|index.docker.io|registry-1.docker.io)
       api=registry-1.docker.io
@@ -122,7 +124,12 @@ probe_manifest () {
     fi
     if [[ "${tcode}" != 200 ]]; then
       PROBE_SAID="token refused (HTTP ${tcode}) $(registry_said "${body}")"
-      [[ "${tcode}" == 401 || "${tcode}" == 403 ]] && PROBE=auth_required
+      if [[ "${host}" == ghcr.io && "${tcode}" == 403 ]]; then
+        PROBE=not_found
+        PROBE_HINT="GHCR denies an anonymous token when the repository does not exist or is not visible anonymously"
+      elif [[ "${tcode}" == 401 || "${tcode}" == 403 ]]; then
+        PROBE=auth_required
+      fi
       return
     fi
     token=$(jq -r '.token // .access_token // empty' "${body}" 2>/dev/null)
@@ -162,7 +169,7 @@ else
     found:creds)
       note_ok "container image" "'${IMAGE}' manifest found — the image is public, so the run's registry credentials are not needed to pull it" ;;
     not_found:*)
-      note_fail "container image" "'${IMAGE}' not found — the registry has no such repository, tag or digest; check the image reference. Registry said: ${PROBE_SAID}" ;;
+      note_fail "container image" "'${IMAGE}' not found — the registry has no such repository, tag or digest${PROBE_HINT:+ (${PROBE_HINT})}; check the image reference. Registry said: ${PROBE_SAID}" ;;
     auth_required:)
       note_fail "container image" "'${IMAGE}' is not pullable anonymously and the run has no registry credentials — the first deploy could not pull it. Pass the registry credentials for a private image, or check the image reference. Registry said: ${PROBE_SAID}" ;;
     auth_required:creds)

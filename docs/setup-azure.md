@@ -635,7 +635,7 @@ marked _(app phase)_ only appear when `app_template_repo` is provided.
 
 ```
 Resolve inputs                    ✓ validated inputs, derived sttf<app><sub>
-Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (with registry credentials, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
+Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (a missing image or tag fails; with registry credentials, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
 Checkov · {env}                   ✓ no findings
 OpenTofu fmt check                ✓ formatting clean
 Bootstrap tfstate storage         ✓ rg-test-webapp-tfstate + storage account + container
