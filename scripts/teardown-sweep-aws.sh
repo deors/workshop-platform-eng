@@ -64,6 +64,8 @@ delete_hint() {
     kms:key)              echo "aws kms schedule-key-deletion --key-id ${arn} ${R}" ;;
     s3:)                  echo "aws s3 rb s3://${rid} --force" ;;
     resource-groups:group) echo "aws resource-groups delete-group --group ${rid} ${R}" ;;
+    cloudwatch:alarm)     echo "aws cloudwatch delete-alarms --alarm-names ${rid} ${R}" ;;
+    xray:sampling-rule)   echo "aws xray delete-sampling-rule --rule-name ${rid} ${R}" ;;
     *)                    echo "delete it in the ${service} console or CLI" ;;
   esac
 }
