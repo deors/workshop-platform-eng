@@ -264,6 +264,22 @@ subscription scope.
    The current bootstrap script keeps `defaultAction = Allow` by design — see
    the security-model note in step 3.
 
+### `No blob data access on '<account>' after 300s` (Azure)
+
+The bootstrap ends by listing blobs as the caller, because creating the
+container only needs a control-plane permission that Owner and Contributor
+already hold, while the state backend needs `Storage Blob Data Contributor`.
+A role assignment the script has just created usually takes effect within a
+couple of minutes, and the script waits for it. A timeout means one of these:
+
+- The assignment is still propagating. Re-run the script; it is idempotent.
+- The caller holds no data role on the account. This happens with a local run
+  without `--principal-id`, or with a `--principal-id` that names someone else.
+  Pass your own object ID (`az ad signed-in-user show --query id -o tsv`).
+
+`BOOTSTRAP_READY_TIMEOUT` (seconds) changes the wait. The AWS script ends with
+the same kind of probe, listing the state bucket.
+
 ---
 
 ## Cloud integration and login
