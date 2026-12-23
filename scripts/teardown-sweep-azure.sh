@@ -17,6 +17,8 @@
 #   PRINCIPALS_JSON        "principals" of the group phase's output   (outside)
 #   MAIN_DOMAIN            root domain of the custom hostname, or empty (outside)
 #   DNS_ZONE_RG            resource group of its zone; empty looks it up (outside)
+#   DELETED_APP_IDS        app IDs this teardown already deleted, one per line;
+#                          Entra can still list them for a while    (outside)
 #
 # Requires: az, jq.
 
@@ -90,6 +92,7 @@ sweep_app_registrations() {
     fi
     while IFS= read -r app_id; do
       [[ -z "$app_id" ]] && continue
+      grep -qxF "$app_id" <<<"${DELETED_APP_IDS:-}" && continue
       add_item "$items" "Entra app registration" "$name" "$app_id" "az ad app delete --id ${app_id}"
     done <<<"$list"
   done

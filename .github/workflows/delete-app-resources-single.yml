@@ -618,6 +618,7 @@ jobs:
 
           COUNT=0
           STATUS=""
+          DELETED=()
           for NAME in "app-${APP_NAME}-${TARGET_ENV}" "app-${APP_NAME}-${TARGET_ENV}-e2e"; do
             # --display-name is a prefix filter; the JMESPath filter makes it exact.
             if ! APP_IDS=$(az ad app list --display-name "$NAME" \
@@ -630,6 +631,7 @@ jobs:
             while IFS= read -r APP_ID; do
               [[ -z "$APP_ID" ]] && continue
               az ad app delete --id "$APP_ID"
+              DELETED+=("$APP_ID")
               echo "Deleted app registration '${NAME}' (${APP_ID})"
               COUNT=$((COUNT + 1))
             done <<< "$APP_IDS"
@@ -638,6 +640,7 @@ jobs:
           [[ -z "$STATUS" ]] && STATUS="${COUNT} deleted (soft-deleted, recoverable for 30 days)"
           echo "$STATUS"
           echo "app_registrations_status=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "deleted_ids=${DELETED[*]:-}" >> "$GITHUB_OUTPUT"
 
       # The custom hostname's public records live in the DNS zone's resource
       # group, outside the environment's. destroy removes them; this catches
@@ -747,6 +750,7 @@ jobs:
           ENVIRONMENT:    ${{ needs.validate.outputs.environment }}
           MAIN_DOMAIN:    ${{ needs.validate.outputs.main_domain }}
           DNS_ZONE_RG:    ${{ steps.dns_records.outputs.zone_rg || needs.validate.outputs.dns_zone_resource_group_name }}
+          DELETED_APPS:   ${{ steps.app_regs.outputs.deleted_ids }}
           GROUP_SWEEP:    ${{ needs.sweep-group.outputs.sweep }}
           RG_RESULT:      ${{ needs.delete-rg.result }}
           DESTROY_STATUS: ${{ needs.destroy.outputs.destroy_status || format('Unknown (destroy job {0})', needs.destroy.result) }}
@@ -765,6 +769,7 @@ jobs:
               > teardown/sweep-azure-group.json
           fi
           PRINCIPALS_JSON=$(jq -c '.principals // []' teardown/sweep-azure-group.json) \
+          DELETED_APP_IDS=$(tr ' ' '\n' <<<"$DELETED_APPS") \
             scripts/teardown-sweep-azure.sh outside > teardown/sweep-azure-outside.json
           scripts/teardown-report.sh teardown/sweep-azure-group.json teardown/sweep-azure-outside.json \
             > "teardown/teardown-report-${ENVIRONMENT}.md"
