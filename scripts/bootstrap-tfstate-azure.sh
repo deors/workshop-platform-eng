@@ -17,6 +17,10 @@
 # assignments need the principal's type; when --principal-type is omitted the
 # script looks the object ID up in Entra to find out.
 #
+# The script ends by probing blob data access as the caller and waits, up to
+# BOOTSTRAP_READY_TIMEOUT seconds (default 300), for a new role assignment to
+# take effect, so tofu init can follow straight away.
+#
 # Outputs (stdout, last lines):
 #   TFSTATE_RESOURCE_GROUP=rg-<app>-tfstate
 #   TFSTATE_STORAGE_ACCOUNT=sttf<app12><sub8>
@@ -249,6 +253,55 @@ if [[ -n "$PRINCIPAL_ID" ]]; then
       --scope                   "$SCOPE" \
       --output                  none
     ok "Role assignment created"
+  fi
+fi
+
+# ── Readiness ─────────────────────────────────────────────────────────────────
+# The container steps above are authorized by a control-plane action that Owner
+# and Contributor hold; the state backend lists and writes blobs, which needs
+# the data role. Probe a blob data operation as the caller, waiting for a new
+# role assignment to take effect.
+
+READY_TIMEOUT="${BOOTSTRAP_READY_TIMEOUT:-300}"
+READY_INTERVAL="${BOOTSTRAP_READY_INTERVAL:-15}"
+
+caller_object_id() {
+  local payload
+  payload=$(az account get-access-token --resource https://storage.azure.com/ \
+              --query accessToken --output tsv 2>/dev/null | cut -d. -f2 | tr '_-' '/+') || return 0
+  while (( ${#payload} % 4 )); do payload+="="; done
+  jq -Rr '@base64d | fromjson | .oid // empty' <<<"$payload" 2>/dev/null || true
+}
+
+log "Checking blob data access on '$STORAGE_ACCOUNT_NAME' as the caller…"
+WAITED=0
+while true; do
+  if PROBE_ERR=$(az storage blob list \
+                   --container-name "$CONTAINER_NAME" \
+                   --account-name   "$STORAGE_ACCOUNT_NAME" \
+                   --auth-mode      login \
+                   --num-results    1 \
+                   --output         none 2>&1); then
+    break
+  fi
+  if ! grep -qE 'AuthorizationPermissionMismatch|AuthorizationFailure|403|required permissions' <<<"$PROBE_ERR"; then
+    err "Blob data probe on '$STORAGE_ACCOUNT_NAME' failed: ${PROBE_ERR}"
+  fi
+  if (( WAITED >= READY_TIMEOUT )); then
+    err "No blob data access on '$STORAGE_ACCOUNT_NAME' after ${READY_TIMEOUT}s.
+  The role assignment exists but has not taken effect yet, or the caller holds
+  no data role on the account. Re-run this script, or wait and run tofu init."
+  fi
+  log "Waiting for the data role to take effect (${WAITED}s of ${READY_TIMEOUT}s)…"
+  sleep "$READY_INTERVAL"
+  WAITED=$(( WAITED + READY_INTERVAL ))
+done
+ok "Blob data access confirmed for the caller"
+
+if [[ -n "$PRINCIPAL_ID" ]]; then
+  CALLER_ID=$(caller_object_id)
+  if [[ "$CALLER_ID" != "$PRINCIPAL_ID" ]]; then
+    log "Readiness confirmed for the caller only; principal '${PRINCIPAL_ID}' is not the caller and its access may still be propagating"
   fi
 fi
 

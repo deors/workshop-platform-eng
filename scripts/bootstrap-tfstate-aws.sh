@@ -16,6 +16,9 @@
 #
 # --app-name and --aws-region are both required; there is no default region.
 #
+# The script ends by listing the bucket as the caller, waiting up to
+# BOOTSTRAP_READY_TIMEOUT seconds (default 300) for it to become accessible.
+#
 # Outputs (stdout, last lines):
 #   TFSTATE_BUCKET=tf-state-<app>-<account8>
 #   TFSTATE_REGION=<region>
@@ -211,6 +214,32 @@ else
     >/dev/null
   ok "Resource group created"
 fi
+
+# ── Readiness ─────────────────────────────────────────────────────────────────
+# Lists the state bucket as the caller, over TLS as the bucket policy requires,
+# so tofu init can follow straight away.
+
+READY_TIMEOUT="${BOOTSTRAP_READY_TIMEOUT:-300}"
+READY_INTERVAL="${BOOTSTRAP_READY_INTERVAL:-15}"
+
+log "Checking access to bucket '$BUCKET_NAME' as the caller…"
+WAITED=0
+while true; do
+  if PROBE_ERR=$(aws s3api list-objects-v2 --bucket "$BUCKET_NAME" --region "$AWS_REGION" \
+                   --max-keys 1 --output text --query 'KeyCount' 2>&1 >/dev/null); then
+    break
+  fi
+  if ! grep -qE 'AccessDenied|NoSuchBucket|TemporaryRedirect|PermanentRedirect' <<<"$PROBE_ERR"; then
+    err "Bucket probe on '$BUCKET_NAME' failed: ${PROBE_ERR}"
+  fi
+  if (( WAITED >= READY_TIMEOUT )); then
+    err "No access to bucket '$BUCKET_NAME' after ${READY_TIMEOUT}s: ${PROBE_ERR}"
+  fi
+  log "Waiting for the bucket to become accessible (${WAITED}s of ${READY_TIMEOUT}s)…"
+  sleep "$READY_INTERVAL"
+  WAITED=$(( WAITED + READY_INTERVAL ))
+done
+ok "Bucket access confirmed for the caller"
 
 # ── Output ────────────────────────────────────────────────────────────────────
 echo ""
