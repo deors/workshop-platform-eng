@@ -75,6 +75,46 @@ add_item() {  # <file> <type> <name> <id> <delete>
     '{type: $type, name: $name, id: $id, delete: $delete}' >> "$1"
 }
 
+# The tagging API keeps listing a resource for minutes after it is deleted.
+# Succeeds only when the resource's own service confirms it is gone; any
+# other answer, an unknown type or a failed call keeps the entry.
+# shellcheck disable=SC2016  # JMESPath literals
+is_gone() {  # <service> <type> <id> <arn>
+  local service="$1" rtype="$2" rid="$3" arn="$4" out
+  local -a cmd
+  case "${service}:${rtype}" in
+    ec2:natgateway)                    cmd=(aws ec2 describe-nat-gateways --nat-gateway-ids "$rid" --query 'NatGateways[0].State' --output text) ;;
+    ec2:vpc)                           cmd=(aws ec2 describe-vpcs --vpc-ids "$rid" --query 'length(Vpcs)' --output text) ;;
+    ec2:subnet)                        cmd=(aws ec2 describe-subnets --subnet-ids "$rid" --query 'length(Subnets)' --output text) ;;
+    ec2:security-group)                cmd=(aws ec2 describe-security-groups --group-ids "$rid" --query 'length(SecurityGroups)' --output text) ;;
+    ec2:route-table)                   cmd=(aws ec2 describe-route-tables --route-table-ids "$rid" --query 'length(RouteTables)' --output text) ;;
+    ec2:network-acl)                   cmd=(aws ec2 describe-network-acls --network-acl-ids "$rid" --query 'length(NetworkAcls)' --output text) ;;
+    ec2:internet-gateway)              cmd=(aws ec2 describe-internet-gateways --internet-gateway-ids "$rid" --query 'length(InternetGateways)' --output text) ;;
+    ec2:elastic-ip)                    cmd=(aws ec2 describe-addresses --allocation-ids "$rid" --query 'length(Addresses)' --output text) ;;
+    ec2:vpc-endpoint)                  cmd=(aws ec2 describe-vpc-endpoints --vpc-endpoint-ids "$rid" --query 'VpcEndpoints[0].State' --output text) ;;
+    ec2:vpc-flow-log)                  cmd=(aws ec2 describe-flow-logs --flow-log-ids "$rid" --query 'length(FlowLogs)' --output text) ;;
+    ecs:cluster)                       cmd=(aws ecs describe-clusters --clusters "$arn" --query 'clusters[0].status || failures[0].reason' --output text) ;;
+    ecs:service)                       cmd=(aws ecs describe-services --cluster "${rid%%/*}" --services "$arn" --query 'services[0].status || failures[0].reason' --output text) ;;
+    elasticloadbalancing:loadbalancer) cmd=(aws elbv2 describe-load-balancers --load-balancer-arns "$arn" --query 'length(LoadBalancers)' --output text) ;;
+    elasticloadbalancing:targetgroup)  cmd=(aws elbv2 describe-target-groups --target-group-arns "$arn" --query 'length(TargetGroups)' --output text) ;;
+    elasticloadbalancing:listener)     cmd=(aws elbv2 describe-listeners --listener-arns "$arn" --query 'length(Listeners)' --output text) ;;
+    logs:log-group)                    cmd=(aws logs describe-log-groups --log-group-name-prefix "$rid" --query "length(logGroups[?logGroupName=='${rid}'])" --output text) ;;
+    secretsmanager:secret)             cmd=(aws secretsmanager describe-secret --secret-id "$arn" --query 'DeletedDate && `"0"` || `"1"`' --output text) ;;
+    cognito-idp:userpool)              cmd=(aws cognito-idp describe-user-pool --user-pool-id "$rid" --query 'length([UserPool.Id])' --output text) ;;
+    acm:certificate)                   cmd=(aws acm describe-certificate --certificate-arn "$arn" --query 'length([Certificate.CertificateArn])' --output text) ;;
+    cloudwatch:alarm)                  cmd=(aws cloudwatch describe-alarms --alarm-names "$rid" --query 'length(MetricAlarms)' --output text) ;;
+    xray:sampling-rule)                cmd=(aws xray get-sampling-rules --query "length(SamplingRuleRecords[?SamplingRule.RuleName=='${rid}'])" --output text) ;;
+    codedeploy:application)            cmd=(aws deploy get-application --application-name "$rid" --query 'length([application.applicationName])' --output text) ;;
+    s3:)                               cmd=(aws s3api head-bucket --bucket "$rid" --query '`"1"`' --output text) ;;
+    *) return 1 ;;
+  esac
+  if out=$("${cmd[@]}" "${REGION_ARGS[@]}" 2>"$WORK/gone-err"); then
+    [[ "$out" =~ ^(0|deleted|deleting|Deleted|INACTIVE|MISSING)$ ]]
+  else
+    grep -qE 'NotFound|NotFoundException|DoesNotExist|\(404\)|NoSuchBucket' "$WORK/gone-err"
+  fi
+}
+
 # ── Tagged resources: the resource group's own query ───────────────────────
 TAGGED="$WORK/tagged.ndjson"; : > "$TAGGED"
 TAGGED_ERR=""
@@ -101,6 +141,7 @@ if ARNS=$(aws resourcegroupstaggingapi get-resources "${REGION_ARGS[@]}" \
                  --query 'taskDefinition.status' --output text 2>/dev/null || echo "")
       [[ "$STATUS" == "DELETE_IN_PROGRESS" ]] && continue
     fi
+    is_gone "$SERVICE" "$RTYPE" "$RID" "$ARN" && continue
     add_item "$TAGGED" "${SERVICE}${RTYPE:+ ${RTYPE}}" "$RID" "$ARN" "$(delete_hint "$ARN")"
   done < <(tr '\t' '\n' <<<"$ARNS")
 else
@@ -148,6 +189,6 @@ jq -n \
     notes: [
       "Untagged resources AWS creates on its own are not in the query: the Container Insights log group `/aws/ecs/containerinsights/\($app)-\($env)/performance`, CodeDeploy task sets and the network interfaces of ECS tasks and the load balancer. The first is removed by the teardown when destroy ran; the others go with their service, load balancer or VPC.",
       "Resources the application added without the platform tags, or in another region, are not listed.",
-      "The tagging API can list a resource for a short while after it was deleted: check that an entry still exists before deleting it by hand."
+      "Entries the tagging API still lists after deletion are left out when their own service confirms they are gone; one whose check failed, or of a type not checked (KMS keys), may already be gone: check before deleting it by hand."
     ]
   }'
