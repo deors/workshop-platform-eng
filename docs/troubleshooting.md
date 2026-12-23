@@ -473,9 +473,11 @@ cannot see:
 | Azure | the resource group's contents, listed before the group is deleted (they go with it, unless the deletion fails); app registrations; DNS records tagged for the environment; access policies and role assignments of the group's identities | resources created outside the group under other names; soft-deleted Key Vaults, which are expected |
 | AWS | resources carrying the resource group's tags (`application`, `environment`, `platform`), queried through the tagging API; the environment's IAM roles | untagged resources AWS creates itself (Container Insights log group, CodeDeploy task sets, network interfaces); resources the app added without the tags or in another region |
 
-The AWS tagging API can still list a resource for a short while after it is
-deleted. If an entry appears right after a successful destroy, check that it
-still exists before deleting it by hand.
+The AWS tagging API keeps listing a resource for several minutes after it is
+deleted, so the sweep asks each entry's own service whether it still exists
+and leaves out the ones confirmed gone. An entry is kept when the check fails
+or its type is not checked (KMS keys, for example): check that it still exists
+before deleting it by hand.
 
 ### Azure — teardown `OpenTofu destroy` fails or reports `Incomplete (N left in state)`
 
