@@ -7,8 +7,9 @@
 #   3. the application template repo and ref, likewise (when provided)
 #   4. the container image, checked anonymously against its registry: a
 #      missing image or tag fails, and so does a private image on a run
-#      without registry credentials; with credentials, a private image cannot
-#      be verified and is reported as a warning
+#      without registry credentials; with credentials, or when the platform
+#      identity pulls it from the cloud's own registry (ACR, ECR), a private
+#      image cannot be verified and is reported as a warning
 #   5. on runs with an application phase, the platform's NVD_API_KEY secret
 #      is configured: it is copied to the new application repository, whose
 #      first CI run cannot download the vulnerability data without it
@@ -27,6 +28,9 @@
 #                         uses later, so success here proves accessibility
 #   REGISTRY_SECRET       registry credentials reference of the run, or empty;
 #                         only whether it is set is used
+#   PULL_MODE             'identity' when the platform identity pulls the image
+#                         (cloud's own registry, no credentials); otherwise
+#                         empty, 'credentials' or 'anonymous'
 #   NVD_API_KEY_SET       'true' when the platform's NVD_API_KEY secret is
 #                         set (the value itself is never passed here)
 #
@@ -163,17 +167,23 @@ if ! command -v curl >/dev/null || ! command -v jq >/dev/null; then
   note_fail "container image" "curl or jq not available on this runner — the image check could not run at all (this is a tooling problem, not a verdict on '${IMAGE}')"
 else
   probe_manifest "${REGISTRY_HOST}" "${IMAGE_REPO}" "${IMAGE_REF}"
-  case "${PROBE}:${REGISTRY_SECRET:+creds}" in
+  PULL="${REGISTRY_SECRET:+creds}"
+  [[ -z "${PULL}" && "${PULL_MODE:-}" == identity ]] && PULL=identity
+  case "${PROBE}:${PULL}" in
     found:)
       note_ok "container image" "'${IMAGE}' manifest found — pullable anonymously" ;;
     found:creds)
       note_ok "container image" "'${IMAGE}' manifest found — the image is public, so the run's registry credentials are not needed to pull it" ;;
+    found:identity)
+      note_ok "container image" "'${IMAGE}' manifest found — pullable anonymously; the platform identity pulls it" ;;
     not_found:*)
       note_fail "container image" "'${IMAGE}' not found — the registry has no such repository, tag or digest${PROBE_HINT:+ (${PROBE_HINT})}; check the image reference. Registry said: ${PROBE_SAID}" ;;
     auth_required:)
       note_fail "container image" "'${IMAGE}' is not pullable anonymously and the run has no registry credentials — the first deploy could not pull it. Pass the registry credentials for a private image, or check the image reference. Registry said: ${PROBE_SAID}" ;;
     auth_required:creds)
       note_warn "container image" "'${IMAGE}' requires authentication, so preflight could not verify that it exists — the first deploy pulls it with the run's registry credentials and its verify step confirms the pull. Registry said: ${PROBE_SAID}" ;;
+    auth_required:identity)
+      note_warn "container image" "'${IMAGE}' is pulled with the platform identity; preflight could not verify it exists — the first deploy and its verify step confirm the pull. Registry said: ${PROBE_SAID}" ;;
     *)
       note_fail "container image" "could not check '${IMAGE}' — ${PROBE_SAID:-no answer}" ;;
   esac

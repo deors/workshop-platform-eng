@@ -65,14 +65,20 @@ Optional:
                                              Microsoft.KeyVault/vaults/<vault>/secrets/<name>;
                                              pass together with the password secret ID,
                                              same vault; falls back to
-                                             PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID)
+                                             PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID,
+                                             except for *.azurecr.io images)
   --azure-registry-password-secret-id <id>
                                           AZURE_REGISTRY_PASSWORD_SECRET_ID
                                             (resource ID of the Key Vault secret holding
                                              the registry token; falls back to
-                                             PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID.
+                                             PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID,
+                                             except for *.azurecr.io images.
                                              The values are stored in the vault out of
                                              band, never passed here)
+  --azure-registry-resource-group <name>  AZURE_REGISTRY_RESOURCE_GROUP
+                                            (resource group of the *.azurecr.io registry
+                                             pulled with the managed identity; default:
+                                             empty — the app's own resource group)
   --ci-workflow-file        <name>        CI_WORKFLOW_FILE
                                             (default: ci.yml)
   --repo                    <owner/name>  PLATFORM_REPO
@@ -113,6 +119,7 @@ CONTAINER_IMAGE="${CONTAINER_IMAGE:-}"
 CONTAINER_REGISTRY_URL="${CONTAINER_REGISTRY_URL:-}"
 AZURE_REGISTRY_USERNAME_SECRET_ID="${AZURE_REGISTRY_USERNAME_SECRET_ID:-}"
 AZURE_REGISTRY_PASSWORD_SECRET_ID="${AZURE_REGISTRY_PASSWORD_SECRET_ID:-}"
+AZURE_REGISTRY_RESOURCE_GROUP="${AZURE_REGISTRY_RESOURCE_GROUP:-}"
 CI_WORKFLOW_FILE="${CI_WORKFLOW_FILE:-}"
 PLATFORM_REPO="${PLATFORM_REPO:-}"
 
@@ -134,6 +141,7 @@ while [[ $# -gt 0 ]]; do
     --container-registry-url) CONTAINER_REGISTRY_URL="$2"; shift 2 ;;
     --azure-registry-username-secret-id) AZURE_REGISTRY_USERNAME_SECRET_ID="$2"; shift 2 ;;
     --azure-registry-password-secret-id) AZURE_REGISTRY_PASSWORD_SECRET_ID="$2"; shift 2 ;;
+    --azure-registry-resource-group) AZURE_REGISTRY_RESOURCE_GROUP="$2"; shift 2 ;;
     --ci-workflow-file)       CI_WORKFLOW_FILE="$2";       shift 2 ;;
     --repo)                   PLATFORM_REPO="$2";          shift 2 ;;
     -h|--help)                usage; exit 0 ;;
@@ -191,6 +199,7 @@ PAYLOAD=$(jq -nc \
   --arg reg        "$CONTAINER_REGISTRY_URL" \
   --arg reg_user   "$AZURE_REGISTRY_USERNAME_SECRET_ID" \
   --arg reg_pass   "$AZURE_REGISTRY_PASSWORD_SECRET_ID" \
+  --arg reg_rg     "$AZURE_REGISTRY_RESOURCE_GROUP" \
   --arg ci         "$CI_WORKFLOW_FILE" \
   '{
     event_type:     "azure-provision-infrastructure",
@@ -212,6 +221,7 @@ PAYLOAD=$(jq -nc \
     + (if $reg       != "" then {container_registry_url: $reg}       else {} end)
     + (if $reg_user  != "" then {azure_registry_username_secret_id: $reg_user} else {} end)
     + (if $reg_pass  != "" then {azure_registry_password_secret_id: $reg_pass} else {} end)
+    + (if $reg_rg    != "" then {azure_registry_resource_group_name: $reg_rg} else {} end)
     + (if $ci        != "" then {ci_workflow_file:       $ci}        else {} end))
   }')
 

@@ -73,12 +73,17 @@ on:
         required: false
         default: ""
       azure_registry_username_secret_id:
-        description: "Resource ID of the Key Vault secret holding the registry username (/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>), paired with azure_registry_password_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID repository variable; empty for public images or ACR); ignored in reconcile runs"
+        description: "Resource ID of the Key Vault secret holding the registry username (/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>/secrets/<name>), paired with azure_registry_password_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID repository variable, except for *.azurecr.io images, which the Web App's managed identity pulls; empty for public images or ACR); ignored in reconcile runs"
         type: string
         required: false
         default: ""
       azure_registry_password_secret_id:
-        description: "Resource ID of the Key Vault secret holding the registry token, paired with azure_registry_username_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID repository variable; empty for public images or ACR); ignored in reconcile runs"
+        description: "Resource ID of the Key Vault secret holding the registry token, paired with azure_registry_username_secret_id in the same vault (optional — falls back to the PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID repository variable, except for *.azurecr.io images; empty for public images or ACR); ignored in reconcile runs"
+        type: string
+        required: false
+        default: ""
+      azure_registry_resource_group_name:
+        description: "Resource group of the Azure Container Registry when container_registry_url is *.azurecr.io and the image is pulled with the Web App's managed identity; empty looks the registry up in the application's own resource group"
         type: string
         required: false
         default: ""
@@ -143,6 +148,8 @@ jobs:
       container_registry_url:  ${{ steps.params.outputs.container_registry_url }}
       azure_registry_username_secret_id: ${{ steps.params.outputs.azure_registry_username_secret_id }}
       azure_registry_password_secret_id: ${{ steps.params.outputs.azure_registry_password_secret_id }}
+      azure_registry_resource_group_name: ${{ steps.params.outputs.azure_registry_resource_group_name }}
+      pull_mode:               ${{ steps.params.outputs.pull_mode }}
       container_image_full:    ${{ steps.params.outputs.container_image_full }}
       ci_workflow_file:        ${{ steps.params.outputs.ci_workflow_file }}
       tfstate_storage_account: ${{ steps.tfstate_names.outputs.storage_account }}
@@ -171,6 +178,7 @@ jobs:
           WD_REGISTRY:           ${{ github.event.inputs.container_registry_url }}
           WD_REGISTRY_USER_ID:   ${{ github.event.inputs.azure_registry_username_secret_id }}
           WD_REGISTRY_PASS_ID:   ${{ github.event.inputs.azure_registry_password_secret_id }}
+          WD_REGISTRY_RG:        ${{ github.event.inputs.azure_registry_resource_group_name }}
           WD_CI_FILE:            ${{ github.event.inputs.ci_workflow_file }}
           # repository_dispatch values (client_payload)
           RD_APP:                ${{ github.event.client_payload.app_name }}
@@ -189,6 +197,7 @@ jobs:
           RD_REGISTRY:           ${{ github.event.client_payload.container_registry_url }}
           RD_REGISTRY_USER_ID:   ${{ github.event.client_payload.azure_registry_username_secret_id }}
           RD_REGISTRY_PASS_ID:   ${{ github.event.client_payload.azure_registry_password_secret_id }}
+          RD_REGISTRY_RG:        ${{ github.event.client_payload.azure_registry_resource_group_name }}
           RD_CI_FILE:            ${{ github.event.client_payload.ci_workflow_file }}
           # Organization defaults for the target-cloud parameters (Actions
           # repository variables). Inputs always override them.
@@ -216,8 +225,19 @@ jobs:
           APP_TEMPLATE_REF="${WD_APP_TEMPLATE_REF:-$RD_APP_TEMPLATE_REF}"
           CONTAINER_IMAGE="${WD_IMAGE:-$RD_IMAGE}"
           CONTAINER_REGISTRY_URL="${WD_REGISTRY:-${RD_REGISTRY:-ghcr.io}}"
-          AZURE_REGISTRY_USERNAME_SECRET_ID="${WD_REGISTRY_USER_ID:-${RD_REGISTRY_USER_ID:-$VAR_REGISTRY_USER_ID}}"
-          AZURE_REGISTRY_PASSWORD_SECRET_ID="${WD_REGISTRY_PASS_ID:-${RD_REGISTRY_PASS_ID:-$VAR_REGISTRY_PASS_ID}}"
+          # An ACR image is pulled with the Web App's managed identity, so the
+          # organization's registry credentials (meant for private GHCR) are
+          # not a fallback for it; an explicit secret still selects them.
+          REGISTRY_NATIVE=false
+          [[ "$(tr '[:upper:]' '[:lower:]' <<<"$CONTAINER_REGISTRY_URL")" == *.azurecr.io ]] && REGISTRY_NATIVE=true
+          if [[ "$REGISTRY_NATIVE" == true ]]; then
+            AZURE_REGISTRY_USERNAME_SECRET_ID="${WD_REGISTRY_USER_ID:-$RD_REGISTRY_USER_ID}"
+            AZURE_REGISTRY_PASSWORD_SECRET_ID="${WD_REGISTRY_PASS_ID:-$RD_REGISTRY_PASS_ID}"
+          else
+            AZURE_REGISTRY_USERNAME_SECRET_ID="${WD_REGISTRY_USER_ID:-${RD_REGISTRY_USER_ID:-$VAR_REGISTRY_USER_ID}}"
+            AZURE_REGISTRY_PASSWORD_SECRET_ID="${WD_REGISTRY_PASS_ID:-${RD_REGISTRY_PASS_ID:-$VAR_REGISTRY_PASS_ID}}"
+          fi
+          AZURE_REGISTRY_RG="${WD_REGISTRY_RG:-$RD_REGISTRY_RG}"
           CI_WORKFLOW_FILE="${WD_CI_FILE:-${RD_CI_FILE:-ci.yml}}"
 
           MISSING=()
@@ -347,6 +367,34 @@ jobs:
               exit 1
             fi
           fi
+
+          # identity: the Web App's managed identity (ACR, no secrets);
+          # credentials: username + token from Key Vault; anonymous: public image.
+          if [[ -n "$AZURE_REGISTRY_PASSWORD_SECRET_ID" ]]; then
+            PULL_MODE=credentials
+          elif [[ "$REGISTRY_NATIVE" == true ]]; then
+            PULL_MODE=identity
+          else
+            PULL_MODE=anonymous
+          fi
+
+          # The registry resource group only locates the ACR for the
+          # managed-identity pull.
+          if [[ -n "$AZURE_REGISTRY_RG" ]]; then
+            if [[ "$REGISTRY_NATIVE" != true ]]; then
+              echo "::error::azure_registry_resource_group_name is set but container_registry_url '${CONTAINER_REGISTRY_URL}' is not an Azure Container Registry (*.azurecr.io) — drop azure_registry_resource_group_name, or point container_registry_url at the ACR"
+              exit 1
+            fi
+            if ! [[ "$AZURE_REGISTRY_RG" =~ ^[-A-Za-z0-9_.()]{1,90}$ && "$AZURE_REGISTRY_RG" != *. ]]; then
+              echo "::error::azure_registry_resource_group_name must be a resource group name: up to 90 letters, digits, '-', '_', '.', '(' or ')', not ending in '.' (got '${AZURE_REGISTRY_RG}')"
+              exit 1
+            fi
+            if [[ "$PULL_MODE" == credentials ]]; then
+              echo "::warning::azure_registry_resource_group_name is ignored: the run pulls with registry credentials, not the managed identity"
+              AZURE_REGISTRY_RG=""
+            fi
+          fi
+
           # Note: azure_tenant_id, azure_subscription_id and azure_client_id
           # identify Azure resources and principals. They are not secrets in an
           # OIDC flow (security comes from the federated credential subject
@@ -371,6 +419,8 @@ jobs:
             echo "container_registry_url=$CONTAINER_REGISTRY_URL"
             echo "azure_registry_username_secret_id=$AZURE_REGISTRY_USERNAME_SECRET_ID"
             echo "azure_registry_password_secret_id=$AZURE_REGISTRY_PASSWORD_SECRET_ID"
+            echo "azure_registry_resource_group_name=$AZURE_REGISTRY_RG"
+            echo "pull_mode=$PULL_MODE"
             echo "container_image_full=$CONTAINER_IMAGE_FULL"
             echo "ci_workflow_file=$CI_WORKFLOW_FILE"
             echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
@@ -413,9 +463,16 @@ jobs:
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           REGISTRY_USER_ID: ${{ steps.params.outputs.azure_registry_username_secret_id }}
           REGISTRY_PASS_ID: ${{ steps.params.outputs.azure_registry_password_secret_id }}
+          REGISTRY_RG:    ${{ steps.params.outputs.azure_registry_resource_group_name }}
+          PULL_MODE:      ${{ steps.params.outputs.pull_mode }}
           TRIGGER:        ${{ github.event_name }}
           WITH_APP_REPO:  ${{ steps.params.outputs.with_app_repo }}
         run: |
+          case "$PULL_MODE" in
+            identity)    PULL_DESC="platform identity — the Web App's managed identity, granted AcrPull on the registry" ;;
+            credentials) PULL_DESC="registry credentials from Key Vault" ;;
+            *)           PULL_DESC="anonymous — public image" ;;
+          esac
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Provision Infrastructure (Azure)
 
@@ -428,8 +485,12 @@ jobs:
           | Main domain      | ${MAIN_DOMAIN:+\`$MAIN_DOMAIN\`}${MAIN_DOMAIN:-none — default hostname only} |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
+          | Pull mode        | $PULL_DESC          |
           | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
+          if [[ -n "$REGISTRY_RG" ]]; then
+            echo "| Registry resource group | \`$REGISTRY_RG\` |" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [[ -n "$REGISTRY_PASS_ID" ]]; then
             cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           | Registry username secret | \`$REGISTRY_USER_ID\` |
@@ -472,6 +533,7 @@ jobs:
           APP_TEMPLATE_REF:     ${{ needs.resolve-inputs.outputs.app_template_ref }}
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
           REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
+          PULL_MODE:            ${{ needs.resolve-inputs.outputs.pull_mode }}
           NVD_API_KEY_SET:      ${{ secrets.NVD_API_KEY != '' }}
         run: |
           scripts/preflight-inputs.sh
@@ -791,6 +853,7 @@ jobs:
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
           REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
           REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
+          REGISTRY_RG:            ${{ needs.resolve-inputs.outputs.azure_registry_resource_group_name }}
           MAIN_DOMAIN:            ${{ needs.resolve-inputs.outputs.main_domain }}
           DNS_ZONE_RG:            ${{ needs.resolve-inputs.outputs.dns_zone_resource_group_name }}
         run: |
@@ -803,6 +866,9 @@ jobs:
           if [[ -n "$REGISTRY_PASS_ID" ]]; then
             printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
             printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
+          fi
+          if [[ -n "$REGISTRY_RG" ]]; then
+            printf 'container_registry_resource_group_name = "%s"\n' "$REGISTRY_RG" >> terraform.tfvars
           fi
           if [[ -n "$MAIN_DOMAIN" ]]; then
             printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"            >> terraform.tfvars
@@ -940,6 +1006,7 @@ jobs:
           CONTAINER_REGISTRY_URL: ${{ needs.resolve-inputs.outputs.container_registry_url }}
           REGISTRY_USER_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_username_secret_id }}
           REGISTRY_PASS_ID:       ${{ needs.resolve-inputs.outputs.azure_registry_password_secret_id }}
+          REGISTRY_RG:            ${{ needs.resolve-inputs.outputs.azure_registry_resource_group_name }}
           MAIN_DOMAIN:            ${{ needs.resolve-inputs.outputs.main_domain }}
           DNS_ZONE_RG:            ${{ needs.resolve-inputs.outputs.dns_zone_resource_group_name }}
         run: |
@@ -953,6 +1020,9 @@ jobs:
           if [[ -n "$REGISTRY_PASS_ID" ]]; then
             printf 'registry_username_secret_id = "%s"\n' "$REGISTRY_USER_ID" >> terraform.tfvars
             printf 'registry_password_secret_id = "%s"\n' "$REGISTRY_PASS_ID" >> terraform.tfvars
+          fi
+          if [[ -n "$REGISTRY_RG" ]]; then
+            printf 'container_registry_resource_group_name = "%s"\n' "$REGISTRY_RG" >> terraform.tfvars
           fi
           if [[ -n "$MAIN_DOMAIN" ]]; then
             printf 'main_domain            = "%s"\n' "$MAIN_DOMAIN"            >> terraform.tfvars

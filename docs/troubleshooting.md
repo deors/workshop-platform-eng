@@ -119,6 +119,14 @@ The detail line quotes the registry's answer.
   run continues; the first deploy pulls with those credentials and its verify
   step confirms the pull. If the app then fails to pull, see the
   unauthorized-pull entries under *Cloud integration and login*.
+- **Warning `pulled with the platform identity; preflight could not verify it
+  exists`**: the image is in the cloud's own registry (an `*.azurecr.io` ACR
+  on Azure, an ECR registry on AWS) and the run has no registry credentials,
+  so the platform identity pulls it. ACR and ECR answer a private and a
+  missing image alike, so a mistyped reference also lands here. The first
+  deploy and its verify step confirm the pull. On Azure, a plan failure on
+  the registry lookup means `azure_registry_resource_group_name` does not
+  name the registry's resource group.
 - **`could not check … registry unreachable`**: the registry host is wrong or
   was not reachable from the runner. Check `container_registry_url`.
 

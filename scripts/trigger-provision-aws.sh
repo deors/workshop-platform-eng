@@ -52,8 +52,10 @@ Optional:
                                            (registry host prepended to the image;
                                             default: ghcr.io, applied workflow-side)
   --aws-registry-secret-arn <arn>        AWS_REGISTRY_SECRET_ARN
-                                           (falls back to PROVISION_AWS_REGISTRY_SECRET_ARN;
-                                            required for private GHCR registries)
+                                           (falls back to PROVISION_AWS_REGISTRY_SECRET_ARN,
+                                            except for ECR images, which the task
+                                            execution role pulls; required for
+                                            private GHCR registries)
   --ci-workflow-file        <name>       CI_WORKFLOW_FILE
                                            (default: ci.yml)
   --repo                    <owner/name> PLATFORM_REPO

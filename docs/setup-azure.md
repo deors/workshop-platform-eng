@@ -248,6 +248,22 @@ assignments only (`7f951dda-4ed3-4680-a7ca-43fe172d538d`) — the SP cannot
 hand out Owner, Contributor, or anything else. With the default `ghcr.io`
 registry this section does not apply; skip it.
 
+On a run against an ACR, the platform behaves as follows:
+
+- **No credential fallback.** For an `*.azurecr.io` registry, the registry
+  secret IDs come from the run's inputs or `client_payload` only, never from
+  the `PROVISION_AZURE_REGISTRY_*` repository variables. Those variables hold
+  the private-registry credentials and would otherwise switch the pull to
+  username + token. Passing the secret IDs explicitly still selects that
+  path.
+- **Registry resource group.** A pre-existing registry lives in its own
+  resource group: pass it as `azure_registry_resource_group_name`. When it is
+  empty, the template looks the registry up in the application's resource
+  group, and the plan fails if it is not there.
+- **Preflight.** A private ACR image cannot be checked anonymously. Preflight
+  reports it as a warning — pulled with the platform identity, existence not
+  verified — and the first deploy and its verify step confirm the pull.
+
 > **Recorded decision — `Contributor` stays at subscription scope.** A
 > custom role limited to the resource providers the template uses (the
 > Azure twin of the AWS guide's scoped policy set) is deliberately
@@ -582,8 +598,9 @@ Resources → Run workflow**, and provide:
 | `app_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the app template |
 | `container_image` | yes | image reference **without** the registry host, e.g. `deors/template-helloworld-express:sha-af53b68`. The archetype fixes the container contract — port 8080, health endpoint `/health`; the image must follow it |
 | `container_registry_url` | no | _(leave empty — defaults to `ghcr.io`)_ registry host for the image |
-| `azure_registry_username_secret_id` | no* | resource ID of the Key Vault secret holding the registry username, from *Registry pull credentials* above, paired with `azure_registry_password_secret_id` in the same vault — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID` |
-| `azure_registry_password_secret_id` | no* | resource ID of the Key Vault secret holding the registry token — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID` |
+| `azure_registry_username_secret_id` | no* | resource ID of the Key Vault secret holding the registry username, from *Registry pull credentials* above, paired with `azure_registry_password_secret_id` in the same vault — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID`, except for an `*.azurecr.io` registry |
+| `azure_registry_password_secret_id` | no* | resource ID of the Key Vault secret holding the registry token — empty for public images or ACR; falls back to `PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID`, except for an `*.azurecr.io` registry |
+| `azure_registry_resource_group_name` | no | _(leave empty — the application's resource group)_ resource group of the `*.azurecr.io` registry pulled with managed identity, from *Only if your apps pull from Azure Container Registry with managed identity* above |
 | `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ the workflow must accept `workflow_dispatch` |
 
 > **Reconcile caveat.** `container_image` only matters on the first apply —
@@ -594,7 +611,7 @@ Resources → Run workflow**, and provide:
 input always overrides the repository variable, and when neither is present
 the run fails fast naming both ways to supply it. See *Lock in the target
 cloud* below. The two registry inputs are the exception: with neither set the
-run pulls without credentials.
+run pulls without credentials, or with the managed identity for an ACR.
 
 ### Lock in the target cloud (recommended)
 
@@ -634,8 +651,8 @@ Each row below names the job exactly as it appears in the run's UI. Jobs
 marked _(app phase)_ only appear when `app_template_repo` is provided.
 
 ```
-Resolve inputs                    ✓ validated inputs, derived sttf<app><sub>
-Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (a missing image or tag fails; with registry credentials, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
+Resolve inputs                    ✓ validated inputs, derived sttf<app><sub>, pull mode (platform identity, registry credentials or anonymous) in the summary
+Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (a missing image or tag fails; with registry credentials or an ACR pulled with managed identity, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
 Checkov · {env}                   ✓ no findings
 OpenTofu fmt check                ✓ formatting clean
 Bootstrap tfstate storage         ✓ rg-test-webapp-tfstate + storage account + container
