@@ -59,7 +59,7 @@ on:
         required: false
         default: ""
       aws_registry_secret_arn:
-        description: "Secrets Manager secret ARN with the container registry pull credentials, required for GHCR private registries (optional — falls back to the PROVISION_AWS_REGISTRY_SECRET_ARN repository variable; empty for public images or ECR)"
+        description: "Secrets Manager secret ARN with the container registry pull credentials, required for GHCR private registries (optional — falls back to the PROVISION_AWS_REGISTRY_SECRET_ARN repository variable, except for ECR images, which the task execution role pulls; empty for public images or ECR)"
         type: string
         required: false
       ci_workflow_file:
@@ -120,6 +120,7 @@ jobs:
       container_image:         ${{ steps.params.outputs.container_image }}
       container_registry_url:  ${{ steps.params.outputs.container_registry_url }}
       aws_registry_secret_arn: ${{ steps.params.outputs.aws_registry_secret_arn }}
+      pull_mode:               ${{ steps.params.outputs.pull_mode }}
       container_image_full:    ${{ steps.params.outputs.container_image_full }}
       ci_workflow_file:        ${{ steps.params.outputs.ci_workflow_file }}
       tfstate_bucket:          ${{ steps.tfstate_names.outputs.bucket }}
@@ -171,7 +172,6 @@ jobs:
           # PROVISION_* repository variable is the organization's fallback.
           AWS_REGION="${WD_REGION:-${RD_REGION:-$VAR_REGION}}"
           AWS_ROLE_ARN="${WD_ROLE_ARN:-${RD_ROLE_ARN:-$VAR_ROLE_ARN}}"
-          # Optional: only private registries other than ECR need it.
           MAIN_DOMAIN="${WD_MAIN_DOMAIN:-$RD_MAIN_DOMAIN}"
           INFRA_TEMPLATE_REPO="${WD_INFRA_TEMPLATE:-$RD_INFRA_TEMPLATE}"
           INFRA_TEMPLATE_REF="${WD_INFRA_TEMPLATE_REF:-$RD_INFRA_TEMPLATE_REF}"
@@ -179,7 +179,16 @@ jobs:
           APP_TEMPLATE_REF="${WD_APP_TEMPLATE_REF:-$RD_APP_TEMPLATE_REF}"
           CONTAINER_IMAGE="${WD_IMAGE:-$RD_IMAGE}"
           CONTAINER_REGISTRY_URL="${WD_REGISTRY:-${RD_REGISTRY:-ghcr.io}}"
-          AWS_REGISTRY_SECRET_ARN="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
+          # An ECR image is pulled by the task execution role, so the
+          # organization's registry credentials (meant for private GHCR) are
+          # not a fallback for it; an explicit secret still selects them.
+          REGISTRY_NATIVE=false
+          [[ "$(tr '[:upper:]' '[:lower:]' <<<"$CONTAINER_REGISTRY_URL")" =~ ^[0-9]{12}\.dkr\.ecr(-fips)?\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$ ]] && REGISTRY_NATIVE=true
+          if [[ "$REGISTRY_NATIVE" == true ]]; then
+            AWS_REGISTRY_SECRET_ARN="${WD_REGISTRY_SECRET:-$RD_REGISTRY_SECRET}"
+          else
+            AWS_REGISTRY_SECRET_ARN="${WD_REGISTRY_SECRET:-${RD_REGISTRY_SECRET:-$VAR_REGISTRY_SECRET}}"
+          fi
           CI_WORKFLOW_FILE="${WD_CI_FILE:-${RD_CI_FILE:-ci.yml}}"
 
           MISSING=()
@@ -266,6 +275,16 @@ jobs:
             exit 1
           fi
 
+          # identity: the task execution role (ECR, no secret);
+          # credentials: repositoryCredentials from Secrets Manager; anonymous: public image.
+          if [[ -n "$AWS_REGISTRY_SECRET_ARN" ]]; then
+            PULL_MODE=credentials
+          elif [[ "$REGISTRY_NATIVE" == true ]]; then
+            PULL_MODE=identity
+          else
+            PULL_MODE=anonymous
+          fi
+
           # Note: aws_role_arn and the account ID identify AWS principals. They
           # are not secrets in an OIDC flow (security comes from the role's
           # trust policy subject condition). They are NOT masked here because
@@ -287,6 +306,7 @@ jobs:
             echo "container_image=$CONTAINER_IMAGE"
             echo "container_registry_url=$CONTAINER_REGISTRY_URL"
             echo "aws_registry_secret_arn=$AWS_REGISTRY_SECRET_ARN"
+            echo "pull_mode=$PULL_MODE"
             echo "container_image_full=$CONTAINER_IMAGE_FULL"
             echo "ci_workflow_file=$CI_WORKFLOW_FILE"
             echo "infra_repo_full=${OWNER}/${APP_NAME}-infra"
@@ -323,9 +343,15 @@ jobs:
           IMAGE:          ${{ steps.params.outputs.container_image }}
           REGISTRY:       ${{ steps.params.outputs.container_registry_url }}
           REGISTRY_SECRET: ${{ steps.params.outputs.aws_registry_secret_arn }}
+          PULL_MODE:      ${{ steps.params.outputs.pull_mode }}
           TRIGGER:        ${{ github.event_name }}
           WITH_APP_REPO:  ${{ steps.params.outputs.with_app_repo }}
         run: |
+          case "$PULL_MODE" in
+            identity)    PULL_DESC="platform identity — the ECS task execution role" ;;
+            credentials) PULL_DESC="registry credentials from Secrets Manager" ;;
+            *)           PULL_DESC="anonymous — public image" ;;
+          esac
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Provision Infrastructure (AWS)
 
@@ -337,6 +363,7 @@ jobs:
           | Region           | \`$AWS_REGION\`     |
           | Image            | \`$IMAGE\`          |
           | Registry         | \`$REGISTRY\`       |
+          | Pull mode        | $PULL_DESC          |
           | App repo phase   | \`$WITH_APP_REPO\`  |
           EOF
           if [[ -n "$REGISTRY_SECRET" ]]; then
@@ -377,6 +404,7 @@ jobs:
           APP_TEMPLATE_REF:     ${{ needs.resolve-inputs.outputs.app_template_ref }}
           CONTAINER_IMAGE_FULL: ${{ needs.resolve-inputs.outputs.container_image_full }}
           REGISTRY_SECRET:      ${{ needs.resolve-inputs.outputs.aws_registry_secret_arn }}
+          PULL_MODE:            ${{ needs.resolve-inputs.outputs.pull_mode }}
           NVD_API_KEY_SET:      ${{ secrets.NVD_API_KEY != '' }}
         run: |
           scripts/preflight-inputs.sh

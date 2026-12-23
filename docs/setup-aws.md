@@ -336,6 +336,24 @@ never enters state. Rotation is a secret-value update — running tasks keep
 running, new tasks pick it up at launch. Leave it empty for public images or
 ECR.
 
+**Images in ECR.** When the container registry URL is an ECR registry
+(`<account>.dkr.ecr.<region>.amazonaws.com`) and no secret ARN is supplied,
+the task execution role pulls the image with its
+`AmazonECSTaskExecutionRolePolicy` — no registry credentials. On such a run:
+
+- **No credential fallback.** The secret ARN comes from the run's input or
+  `client_payload` only, never from `PROVISION_AWS_REGISTRY_SECRET_ARN`.
+  That variable holds the private-registry credentials and would otherwise
+  set `repositoryCredentials` on an ECR image. Passing the ARN explicitly
+  still selects that path.
+- **Same account.** The ECR repository must be in the platform account. For
+  a repository in another account, its repository policy must allow the
+  environment's task execution role `ecr:BatchGetImage` and
+  `ecr:GetDownloadUrlForLayer`.
+- **Preflight.** A private ECR image cannot be checked anonymously. Preflight
+  reports it as a warning — pulled with the platform identity, existence not
+  verified — and the first deploy and its verify step confirm the pull.
+
 ## Step 4 — Trigger the first run
 
 In the GitHub UI: **Actions → AWS - Provision & Reconcile Application
@@ -354,7 +372,7 @@ Resources → Run workflow**, and provide:
 | `app_template_ref` | no | _(leave empty — uses the template's default branch)_ git ref (tag, branch, or commit SHA) to pin the app template |
 | `container_image` | yes | image reference **without** the registry host, e.g. `deors/template-helloworld-express:sha-af53b68`. The archetype fixes the container contract — port 8080, health endpoint `/health`; the image must follow it |
 | `container_registry_url` | no | _(leave empty — defaults to `ghcr.io`)_ registry host prepended to `container_image` |
-| `aws_registry_secret_arn` | no* | the registry credentials secret ARN from step 3 — required for GHCR private registries, empty for public images or ECR; falls back to `PROVISION_AWS_REGISTRY_SECRET_ARN` |
+| `aws_registry_secret_arn` | no* | the registry credentials secret ARN from step 3 — required for GHCR private registries, empty for public images or ECR; falls back to `PROVISION_AWS_REGISTRY_SECRET_ARN`, except for an ECR registry |
 | `ci_workflow_file` | no | _(leave empty — defaults to `ci.yml`; only used when `app_template_repo` is set)_ the workflow must accept `workflow_dispatch` |
 
 > **Reconcile caveat.** `container_image` only matters on the first apply —
@@ -393,8 +411,8 @@ Each row below names the job exactly as it appears in the run's UI. Jobs
 marked _(app phase)_ only appear when `app_template_repo` is provided.
 
 ```
-Resolve inputs                    ✓ validated inputs, derived tf-state-<app>-<acct8> from the role ARN
-Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (a missing image or tag fails; with registry credentials, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
+Resolve inputs                    ✓ validated inputs, derived tf-state-<app>-<acct8> from the role ARN, pull mode (platform identity, registry credentials or anonymous) in the summary
+Preflight checks                  ✓ template repos + pinned refs exist, container image pullable anonymously (a missing image or tag fails; with registry credentials or an ECR image pulled by the task execution role, a private image is reported as not verifiable), NVD API key set (app phase), environment promotion order respected
 Checkov · {env}                   ✓ no findings
 OpenTofu fmt check                ✓ formatting clean
 Bootstrap tfstate bucket          ✓ S3 bucket + rg-test-webapp-tfstate resource group

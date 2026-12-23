@@ -441,7 +441,7 @@
             <label for="container_registry_url">Container registry URL <span class="opt">optional</span></label>
             <input type="text" id="container_registry_url" name="container_registry_url" class="mono"
                    value="ghcr.io" placeholder="ghcr.io" />
-            <span class="hint">Registry host for the image; defaults to ghcr.io when empty. Ignored on reconcile runs.</span>
+            <span class="hint">Registry host for the image; defaults to ghcr.io when empty. An ECR registry (<code>&lt;account&gt;.dkr.ecr.&lt;region&gt;.amazonaws.com</code>) is pulled with the task execution role, without registry credentials. Ignored on reconcile runs.</span>
           </div>
           <div>
             <label for="ci_workflow_file">CI workflow file <span class="opt">optional</span></label>
@@ -501,7 +501,7 @@
             <input type="text" id="aws_registry_secret_arn" name="aws_registry_secret_arn" class="mono"
                    placeholder="arn:aws:secretsmanager:eu-west-1:123456789012:secret:platform-eng/registry-pull-AbCdEf"
                    pattern="^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+$" />
-            <span class="hint">Secrets Manager secret ECS uses to pull from GHCR private registries. Empty ⇒ <code>PROVISION_AWS_REGISTRY_SECRET_ARN</code>, or GHCR public images or ECR.</span>
+            <span class="hint">Secrets Manager secret ECS uses to pull from GHCR private registries. Empty ⇒ <code>PROVISION_AWS_REGISTRY_SECRET_ARN</code>, except for ECR images, which the task execution role pulls.</span>
             <div class="field-error" data-for="aws_registry_secret_arn">Must be a full Secrets Manager secret ARN.</div>
           </div>
         </div>

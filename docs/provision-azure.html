@@ -441,7 +441,13 @@
             <label for="container_registry_url">Container registry URL <span class="opt">optional</span></label>
             <input type="text" id="container_registry_url" name="container_registry_url" class="mono"
                    value="ghcr.io" placeholder="ghcr.io" />
-            <span class="hint">Registry host for the image; defaults to ghcr.io when empty. Ignored on reconcile runs.</span>
+            <span class="hint">Registry host for the image; defaults to ghcr.io when empty. An <code>*.azurecr.io</code> registry is pulled with the Web App's managed identity, without registry credentials. Ignored on reconcile runs.</span>
+          </div>
+          <div>
+            <label for="azure_registry_resource_group_name">Registry resource group <span class="opt">optional</span></label>
+            <input type="text" id="azure_registry_resource_group_name" name="azure_registry_resource_group_name" class="mono"
+                   placeholder="rg-shared-acr" />
+            <span class="hint">Resource group of an <code>*.azurecr.io</code> registry; empty ⇒ the application's own resource group. Ignored for other registries.</span>
           </div>
           <div>
             <label for="ci_workflow_file">CI workflow file <span class="opt">optional</span></label>
@@ -523,7 +529,7 @@
             <input type="text" id="azure_registry_username_secret_id" name="azure_registry_username_secret_id" class="mono"
                    placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
                    pattern="^/.+$" />
-            <span class="hint">For private username + token registries (private GHCR, Docker Hub): resource ID of the Key Vault secret holding the registry username, together with the token secret ID, in the same vault. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID</code>, or public images and ACR. Ignored on reconcile runs.</span>
+            <span class="hint">For private username + token registries (private GHCR, Docker Hub): resource ID of the Key Vault secret holding the registry username, together with the token secret ID, in the same vault. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_USERNAME_SECRET_ID</code>, except for <code>*.azurecr.io</code> images, which the managed identity pulls. Ignored on reconcile runs.</span>
             <div class="field-error" data-for="azure_registry_username_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
           </div>
           <div>
@@ -531,7 +537,7 @@
             <input type="text" id="azure_registry_password_secret_id" name="azure_registry_password_secret_id" class="mono"
                    placeholder="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.KeyVault/vaults/&lt;vault&gt;/secrets/&lt;name&gt;"
                    pattern="^/.+$" />
-            <span class="hint">Resource ID of the Key Vault secret holding the registry token. Credentials go into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID</code>. Ignored on reconcile runs.</span>
+            <span class="hint">Resource ID of the Key Vault secret holding the registry token. Credentials go into Key Vault out of band — never into this form. Empty ⇒ <code>PROVISION_AZURE_REGISTRY_PASSWORD_SECRET_ID</code>, except for <code>*.azurecr.io</code> images. Ignored on reconcile runs.</span>
             <div class="field-error" data-for="azure_registry_password_secret_id">Must be the secret's resource ID (<code>/subscriptions/…/secrets/&lt;name&gt;</code>), not its <code>https://</code> URI.</div>
           </div>
         </div>
@@ -703,6 +709,9 @@
      'ci_workflow_file', 'main_domain'].forEach(id => {
       if (v(id)) payload.client_payload[id] = v(id);
     });
+    if (v('container_registry_url').toLowerCase().endsWith('.azurecr.io') && v('azure_registry_resource_group_name')) {
+      payload.client_payload.azure_registry_resource_group_name = v('azure_registry_resource_group_name');
+    }
     if (v('main_domain') && v('dns_zone_resource_group_name')) {
       payload.client_payload.dns_zone_resource_group_name = v('dns_zone_resource_group_name');
     }
