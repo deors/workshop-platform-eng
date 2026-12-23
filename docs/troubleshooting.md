@@ -437,12 +437,31 @@ and OIDC access are removed. What that leaves depends on the cloud:
   delete log groups either, because the environment is still running. The sweep
   lists every resource with a delete command.
 
-Either restore the infrastructure repository with the configuration the
-environment was provisioned with, then re-run the teardown, or delete the
-listed resources by hand. The
-state stays in the backend until it is deleted with the rest of the
-application: the delete-all workflows keep the state backend when an
-environment's teardown fails.
+The state stays in the backend, and every later teardown of the environment
+skips its destroy and fails the same way; the delete-all workflows keep the
+state backend while an environment's teardown fails. To finish the teardown:
+
+- **AWS**: either re-run the provisioning workflow for the environment, pinning
+  `infra_template_ref` to the template revision it was provisioned from when
+  known, then re-run the teardown, which then destroys from the recreated
+  repository; or delete the listed resources by hand.
+- **Azure**: delete the listed resources outside the group by hand. Do not
+  re-provision: the resource group is already gone, so the apply recreates the
+  environment, the Key Vault comes back from soft delete with its old access
+  policies and secrets, and the apply fails on them as already existing.
+
+After deleting by hand, delete the environment's state so the next teardown
+finds nothing to destroy. The teardown's `Check state and infra repo` step logs
+its location on the `State:` line:
+
+```bash
+# AWS
+aws s3 rm "s3://<tfstate-bucket>/<env>/terraform.tfstate"
+
+# Azure
+az storage blob delete --auth-mode login --account-name <storage-account> \
+  --container-name tfstate --name "<env>/terraform.tfstate"
+```
 
 Repositories are deleted last, after the teardown has finished, so this
 should only happen when they were deleted early or a provisioning run

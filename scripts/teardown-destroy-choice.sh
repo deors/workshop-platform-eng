@@ -162,7 +162,7 @@ if ! grep -q "HTTP 404" <<<"$OUT"; then
   exit 1
 fi
 
-echo "::warning::Infra repo '${INFRA_REPO_FULL}' not found while the state lists ${COUNT} managed resources — destroy skipped and the state kept. The sweep report lists what is left; delete it by hand, or restore the infra repo and re-run the teardown."
+echo "::warning::Infra repo '${INFRA_REPO_FULL}' not found while the state lists ${COUNT} managed resources — destroy skipped and the state kept. The sweep report lists what is left; see the troubleshooting guide to finish the teardown."
 out "run=false"
 out "skipped_with_state=true"
 out "destroy_status=Skipped (infra repo not found; ${COUNT} resources in state)"
