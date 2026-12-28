@@ -141,7 +141,7 @@ env:
   TOFU_VERSION: "1.12.13"
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
   PIN_UPLOAD_ARTIFACT: &upload-artifact actions/upload-artifact@v7.0.2
-  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.0
+  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.1
   PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@v2.0.2
 
 jobs:

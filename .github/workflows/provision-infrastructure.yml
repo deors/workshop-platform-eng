@@ -118,7 +118,7 @@ env:
   PIN_DOWNLOAD_ARTIFACT: &download-artifact actions/download-artifact@v8.0.2
   PIN_ATTEST_BUILD_PROVENANCE: &attest-build-provenance actions/attest-build-provenance@v4.2.2
   PIN_ATTEST: &attest actions/attest@v4.2.2
-  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.0
+  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.1
   PIN_SETUP_OPENTOFU: &setup-opentofu opentofu/setup-opentofu@v2.0.2
   PIN_CHECKOV: &checkov bridgecrewio/checkov-action@v12.3151.0
   PIN_UPLOAD_SARIF: &upload-sarif github/codeql-action/upload-sarif@v4.39.7

@@ -70,7 +70,7 @@ permissions:
 # Versions used by every job in this file: steps alias these anchors.
 env:
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
-  PIN_GCP_AUTH: &gcp-auth google-github-actions/auth@v3.0.0
+  PIN_GCP_AUTH: &gcp-auth google-github-actions/auth@v3.1.0
 
 jobs:
   bootstrap:

@@ -76,7 +76,7 @@ permissions:
 # Versions used by every job in this file: steps alias these anchors.
 env:
   PIN_CHECKOUT: &checkout actions/checkout@v6.1.0
-  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.0
+  PIN_AZURE_LOGIN: &azure-login azure/login@v3.1.1
 
 jobs:
   bootstrap:
